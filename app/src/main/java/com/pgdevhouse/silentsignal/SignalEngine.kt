@@ -27,7 +27,7 @@ class SignalStore(val context: Context) {
                 o.getString("label"), o.getBoolean("daily"), o.getBoolean("enabled"), o.optLong("due"),
                 o.optString("notes"), o.optInt("repeatMask"), o.optLong("durationMs"),
                 o.optLong("remainingMs"), o.optLong("endElapsed"), o.optLong("snoozeDue"),
-                o.optLong("snoozeElapsed"), o.optInt("autoCount"), o.optJSONObject("snoozeOverride")?.policy())
+                o.optLong("snoozeElapsed"), o.optInt("autoCount"), o.optJSONObject("snoozeOverride")?.policy(), o.optString("noteRevision"))
         }
     }
     private fun encode(entries: List<AlarmEntry>): String {
@@ -35,7 +35,7 @@ class SignalStore(val context: Context) {
         entries.forEach { e -> a.put(JSONObject().apply {
             put("id", e.id); put("hour", e.hour); put("minute", e.minute)
             put("label", e.label); put("daily", e.daily); put("enabled", e.enabled); put("due", e.due)
-            put("notes", e.notes); put("repeatMask", e.repeatMask); put("durationMs", e.durationMs)
+            put("notes", e.notes); put("noteRevision", e.noteRevision); put("repeatMask", e.repeatMask); put("durationMs", e.durationMs)
             put("remainingMs", e.remainingMs); put("endElapsed", e.endElapsed)
             put("snoozeDue", e.snoozeDue); put("snoozeElapsed", e.snoozeElapsed); put("autoCount", e.autoCount)
             e.snoozeOverride?.let { put("snoozeOverride", it.json()) }
@@ -56,14 +56,31 @@ class SignalStore(val context: Context) {
         return migrated
     }
     fun saveAlarms(entries: List<AlarmEntry>) {
-        prefs.edit().putString("alarms", encode(entries)).putBoolean("savedSlotsV2", true).apply()
+        val previous = readEntries().associateBy { it.id }
+        val saved = entries.map { retainNoteRevision(it, previous[it.id]) { UUID.randomUUID().toString() } }
+        prefs.edit().putString("alarms", encode(saved)).putBoolean("savedSlotsV2", true).apply()
         NextAlarmWidget.refreshAll(context)
-        ScheduledNotesNotifications.refresh(context, entries)
+        ScheduledNotesNotifications.refresh(context, saved)
     }
     fun replace(entry: AlarmEntry) = saveAlarms(alarms().filterNot { it.id == entry.id } + entry)
     fun updateNote(id: Int, note: String): AlarmEntry? {
         val latest = alarms().firstOrNull { it.id == id } ?: return null
-        return withEditedNote(latest, note).also { replace(it) }
+        replace(withEditedNote(latest, note))
+        return alarms().firstOrNull { it.id == id }
+    }
+
+    /** Return the current saved slot; a newer note is preserved. Clear matching pending snapshots too. */
+    internal fun deleteNote(shown: DisplayedNote): AlarmEntry? {
+        val latest = alarms().firstOrNull { it.id == shown.id }
+        val cleared = latest?.let { clearDisplayedNote(it, shown) }
+        if (cleared != null && cleared != latest) replace(cleared)
+        val finished = finishedAlerts()
+        val updated = finished.map {
+            if (shown.matches(it)) it.copy(notes = "", noteRevision = "") else it
+        }
+        if (updated != finished) writeFinished(updated)
+        SignalService.forgetNote(shown)
+        return alarms().firstOrNull { it.id == shown.id }
     }
 
     var scheduledNoteNotifications: Boolean
@@ -100,14 +117,15 @@ class SignalStore(val context: Context) {
         return (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             AlertEvent(o.getInt("id"), o.getString("label"), o.optString("notes"),
-                o.optInt("count"), o.getString("token"))
+                o.optInt("count"), o.getString("token"), o.optString("noteRevision"))
         }
     }
     private fun writeFinished(events: List<AlertEvent>) {
         val array = JSONArray()
         events.forEach { event ->
             array.put(JSONObject().put("id", event.id).put("label", event.label)
-                .put("notes", event.notes).put("count", event.autoCount).put("token", event.token))
+                .put("notes", event.notes).put("count", event.autoCount).put("token", event.token)
+                .put("noteRevision", event.noteRevision))
         }
         prefs.edit().putString("finishedAlerts", array.toString()).apply()
     }
@@ -306,7 +324,7 @@ class SignalReceiver : BroadcastReceiver() {
         try {
             ContextCompat.startForegroundService(c, Intent(c, SignalService::class.java)
                 .putExtra("id", id).putExtra("label", a.label.ifBlank { if (a.isTimer) "Timer" else "Alarm" })
-                .putExtra("notes", a.notes).putExtra("count", if (snooze) a.autoCount else 0))
+                .putExtra("notes", a.notes).putExtra("noteRevision", a.noteRevision).putExtra("count", if (snooze) a.autoCount else 0))
         } catch (e: RuntimeException) {
             Log.e("SilentSignal", "Could not start alert service", e)
             if (!SignalService.running) SignalEngine.vibrate(c, store.pattern, false)
@@ -337,6 +355,14 @@ class SignalService : Service() {
             instance?.takeIf { current?.token == event.token && it.deadlineForPolicyReady }?.let { return it.currentPolicy }
             val store = SignalStore(c)
             return store.alarms().firstOrNull { it.id == event.id }?.snoozeOverride ?: store.snooze
+        }
+        internal fun forgetNote(shown: DisplayedNote) {
+            current?.takeIf { shown.matches(it) }?.let { current = it.copy(notes = "", noteRevision = "") }
+            instance?.let { service ->
+                val updated = service.queue.map { if (shown.matches(it)) it.copy(notes = "", noteRevision = "") else it }
+                service.queue.clear()
+                service.queue.addAll(updated)
+            }
         }
         fun queuedCount(): Int = instance?.queue?.size ?: 0
         fun isInAlert(id: Int): Boolean = current?.id == id || instance?.queue?.any { it.id == id } == true
@@ -382,7 +408,8 @@ class SignalService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) { stopSelf(); return START_NOT_STICKY }
         val event = AlertEvent(intent.getIntExtra("id", -1), intent.getStringExtra("label") ?: "SilentSignal",
-            intent.getStringExtra("notes") ?: "", intent.getIntExtra("count", 0), UUID.randomUUID().toString())
+            intent.getStringExtra("notes") ?: "", intent.getIntExtra("count", 0), UUID.randomUUID().toString(),
+            intent.getStringExtra("noteRevision").orEmpty())
         queue.addLast(event)
         if (current == null) startNext()
         else if (deadlineElapsed == 0L) current?.let {

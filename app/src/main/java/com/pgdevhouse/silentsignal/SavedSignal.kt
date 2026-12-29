@@ -9,7 +9,8 @@ data class AlarmEntry(
     val notes: String = "", val repeatMask: Int = 0,
     val durationMs: Long = 0L, val remainingMs: Long = 0L, val endElapsed: Long = 0L,
     val snoozeDue: Long = 0L, val snoozeElapsed: Long = 0L, val autoCount: Int = 0,
-    val snoozeOverride: SnoozePolicy? = null
+    val snoozeOverride: SnoozePolicy? = null,
+    val noteRevision: String = ""
 ) {
     val isTimer get() = durationMs > 0L
     val recurring get() = !isTimer && (daily || repeatMask != 0)
@@ -57,4 +58,4 @@ object SlotPolicy {
 }
 
 data class AlertEvent(val id: Int, val label: String, val notes: String,
-    val autoCount: Int, val token: String)
+    val autoCount: Int, val token: String, val noteRevision: String = "")

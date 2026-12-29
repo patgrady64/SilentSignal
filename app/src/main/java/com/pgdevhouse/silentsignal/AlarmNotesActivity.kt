@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -117,6 +118,19 @@ class AlarmNotesActivity : ComponentActivity() {
                                 Text(alarm.notes.ifBlank { "No notes yet." }, style = MaterialTheme.typography.bodyLarge,
                                     color = if (alarm.notes.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
                                     else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        if (alarm.notes.isNotBlank()) {
+                            key(alarm.id, alarm.noteRevision, alarm.notes) {
+                                NoteActions(onCopy = { copyAlarmNote(this@AlarmNotesActivity, alarm.notes) },
+                                    onDelete = {
+                                        val saved = store.deleteNote(alarm.displayedNote())
+                                        entry = saved
+                                        draft = saved?.notes.orEmpty()
+                                        Toast.makeText(this@AlarmNotesActivity,
+                                            if (saved?.notes?.isNotBlank() == true) "Deleted displayed note; newer notes kept"
+                                            else "Notes deleted", Toast.LENGTH_SHORT).show()
+                                    })
                             }
                         }
                         Button(onClick = { draft = alarm.notes; editing = true }, modifier = Modifier.fillMaxWidth()) {

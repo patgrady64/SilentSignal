@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -31,8 +32,7 @@ import kotlinx.coroutines.delay
 import java.util.Date
 
 class AlarmAlertActivity : ComponentActivity() {
-    private var noteTitle by mutableStateOf("")
-    private var noteText by mutableStateOf("")
+    private val dismissedNotes = mutableStateListOf<AlertEvent>()
     private var error by mutableStateOf("")
 
     @Suppress("DEPRECATION")
@@ -43,20 +43,28 @@ class AlarmAlertActivity : ComponentActivity() {
         } else if (show) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
     }
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        noteTitle = savedInstanceState?.getString("noteTitle").orEmpty()
-        noteText = savedInstanceState?.getString("noteText").orEmpty()
-        lockScreenAlert(noteText.isBlank())
+        savedInstanceState?.getParcelableArrayList<Bundle>("dismissedNotes")?.forEach { item ->
+            dismissedNotes.add(AlertEvent(item.getInt("id"), item.getString("label").orEmpty(),
+                item.getString("notes").orEmpty(), item.getInt("count"), item.getString("token").orEmpty(),
+                item.getString("revision").orEmpty()))
+        }
+        lockScreenAlert(dismissedNotes.isEmpty())
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleAction(intent)
-        if (noteText.isBlank() && !SignalService.running) { finishAndRemoveTask(); return }
+        if (dismissedNotes.isEmpty() && !SignalService.running) { finishAndRemoveTask(); return }
         setContent { SilentSignalTheme { AlertScreen() } }
     }
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString("noteTitle", noteTitle)
-        outState.putString("noteText", noteText)
+        outState.putParcelableArrayList("dismissedNotes", ArrayList(dismissedNotes.map { event ->
+            Bundle().apply {
+                putInt("id", event.id); putString("label", event.label); putString("notes", event.notes)
+                putInt("count", event.autoCount); putString("token", event.token); putString("revision", event.noteRevision)
+            }
+        }))
         super.onSaveInstanceState(outState)
     }
     override fun onNewIntent(intent: Intent) {
@@ -78,14 +86,25 @@ class AlarmAlertActivity : ComponentActivity() {
     private fun showDismissed(event: AlertEvent) {
         if (event.notes.isNotBlank()) {
             // Keep notes private on a locked device; they appear once the phone is unlocked.
-            noteTitle = if (noteText.isBlank()) event.label else "Alarm notes"
-            noteText = if (noteText.isBlank()) event.notes else "$noteText\n\n${event.label}\n${event.notes}"
+            if (dismissedNotes.none { it.token == event.token }) dismissedNotes.add(event)
             lockScreenAlert(false)
-        } else if (!SignalService.running && noteText.isBlank()) finishAndRemoveTask()
+        } else if (!SignalService.running && dismissedNotes.isEmpty()) finishAndRemoveTask()
+    }
+    private fun afterNoteClosed() {
+        if (dismissedNotes.isNotEmpty()) return
+        if (SignalService.running) lockScreenAlert(true) else finishAndRemoveTask()
     }
     private fun finishNotes() {
-        noteText = ""; noteTitle = ""
-        if (SignalService.running) lockScreenAlert(true) else finishAndRemoveTask()
+        if (dismissedNotes.isNotEmpty()) dismissedNotes.removeAt(0)
+        afterNoteClosed()
+    }
+    private fun deleteNotes(event: AlertEvent) {
+        val shown = event.displayedNote()
+        val latest = SignalStore(this).deleteNote(shown)
+        dismissedNotes.removeAll { shown.matches(it) }
+        Toast.makeText(this, if (latest?.notes?.isNotBlank() == true) "Deleted displayed note; newer notes kept"
+            else "Notes deleted", Toast.LENGTH_SHORT).show()
+        afterNoteClosed()
     }
     @Composable
     private fun AlertScreen() {
@@ -99,25 +118,36 @@ class AlarmAlertActivity : ComponentActivity() {
                 started = SignalService.startedAt
                 queued = SignalService.queuedCount()
                 secondsLeft = ((SignalService.deadlineElapsed - SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 999L) / 1000L
-                if (event == null && noteText.isBlank()) { finishAndRemoveTask(); break }
+                if (event == null && dismissedNotes.isEmpty()) { finishAndRemoveTask(); break }
                 delay(150)
             }
         }
-        BackHandler { if (noteText.isNotBlank()) finishNotes() else event?.let { dismiss(it.token) } }
+        BackHandler { if (dismissedNotes.isNotEmpty()) finishNotes() else event?.let { dismiss(it.token) } }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
                 Text("SilentSignal", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                if (noteText.isNotBlank()) {
+                val note = dismissedNotes.firstOrNull()
+                if (note != null) {
+                    key(note.token) {
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         Text("Alarm dismissed", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        Text(noteTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(note.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Text("Notes", style = MaterialTheme.typography.titleMedium)
-                        Text(noteText, style = MaterialTheme.typography.bodyLarge)
+                        Text(note.notes, style = MaterialTheme.typography.bodyLarge)
+                        if (dismissedNotes.size > 1) Text("${dismissedNotes.size - 1} more dismissed note(s)",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Button(onClick = ::finishNotes, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("Done") }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NoteActions(onCopy = { copyAlarmNote(this@AlarmAlertActivity, note.notes) },
+                            onDelete = { deleteNotes(note) })
+                        Button(onClick = ::finishNotes, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                            Text(if (dismissedNotes.size > 1) "Next note" else "Done")
+                        }
+                    }
+                    }
                 } else {
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,

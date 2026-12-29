@@ -649,7 +649,7 @@ class MainActivity : ComponentActivity() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                    Text("SilentSignal 2.2 • PGDevHouse", style = MaterialTheme.typography.bodySmall,
+                    Text("SilentSignal 2.3 • PGDevHouse", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

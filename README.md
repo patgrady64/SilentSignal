@@ -1,6 +1,36 @@
 # SilentSignal
 Vibration-only alarms and timers by PGDevHouse.
 
+## Version 2.3 — One-time-use alarm notes
+
+- After dismissing an alarm or timer, **Copy** places the displayed note on the
+  Android clipboard; **Delete** asks for confirmation, clears that note and closes
+  its dismissal view. **Done** closes a note without deleting it.
+- Delete clears only the matching note, not the alarm or timer. Scheduling, recurring
+  days, duration, snooze settings and custom order remain unchanged. On the next use
+  the notes field is blank unless a new note was added.
+- The standalone note viewer (including "View notes" after an early disable) also
+  has Copy and Delete. The note revision prevents an old dismissal from deleting
+  a newer note, even if the same text was entered again.
+- If several alarms finish, their notes are shown independently. Deleting one does
+  not delete other alarms' notes. Matching archived and queued snapshots are cleared.
+
+### Device checks for 2.3
+
+1. Set a one-time alarm with multiline notes, dismiss it, tap Copy and paste into a
+   text editor. Verify the full note is copied; Delete and confirm, then re-enable
+   the same alarm and verify its notes field is blank.
+2. Repeat with a recurring alarm and timer. The next scheduled alarm time, weekday
+   selection, timer duration and snooze settings must remain unchanged.
+3. Choose Done instead of Delete and verify notes are retained. Cancel the Delete
+   confirmation and verify notes are retained.
+4. Turn off a future alarm and choose View notes. Copy and Delete should work
+   without rearming the alarm. Check notes notifications and Home refresh.
+5. Dismiss two simultaneous alarms with different notes, delete one and check that
+   the other note is preserved. Rotate with a note open and check its actions.
+6. Edit a recurring alarm's note after an earlier occurrence was archived; deleting
+   the earlier note must not clear the replacement note. Check lock-screen privacy.
+
 ## Version 2.2 — Notes first
 
 - The top of Home features the nearest scheduled alarm or timer with notes (or a saved

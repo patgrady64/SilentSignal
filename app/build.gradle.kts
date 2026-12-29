@@ -13,8 +13,8 @@ android {
         applicationId = "com.pgdevhouse.silentsignal"
         minSdk = 24
         targetSdk = 37
-        versionCode = 11
-        versionName = "2.2"
+        versionCode = 12
+        versionName = "2.3"
         buildConfigField("boolean", "PRO_ENABLED", (project.findProperty("silentSignalPro")?.toString() == "true").toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

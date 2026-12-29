@@ -46,4 +46,49 @@ class AlarmNotePolicyTest {
         assertEquals(timer.copy(notes = "Updated"), withEditedNote(timer, "Updated"))
         assertEquals(MAX_NOTE_LENGTH, withEditedNote(timer, "x".repeat(MAX_NOTE_LENGTH + 1)).notes.length)
     }
+
+    @Test fun deletingDisplayedNoteLeavesRecurringScheduleAndTimerStateUntouched() {
+        val recurring = alarm.copy(daily = true, due = 86403000, noteRevision = "first")
+        val timer = alarm.copy(id = 9, durationMs = 50000, remainingMs = 10000,
+            endElapsed = 75000, snoozeDue = 80000, snoozeElapsed = 90000,
+            autoCount = 2, snoozeOverride = SnoozePolicy(true), noteRevision = "timer")
+        assertEquals(recurring.copy(notes = "", noteRevision = ""),
+            clearDisplayedNote(recurring, recurring.displayedNote()))
+        assertEquals(timer.copy(notes = "", noteRevision = ""),
+            clearDisplayedNote(timer, timer.displayedNote()))
+        assertEquals(ScheduledNote(3, 86403000, false),
+            scheduledNoteFor(clearDisplayedNote(recurring, recurring.displayedNote())))
+    }
+
+    @Test fun deletingAnOlderNoteNeverDeletesOtherAlarmOrNewerIdenticalNote() {
+        val original = alarm.copy(noteRevision = "first")
+        val shown = original.displayedNote()
+        val other = original.copy(id = 4)
+        val edited = original.copy(notes = "New note", noteRevision = "second")
+        val reentered = original.copy(noteRevision = "third")
+        assertEquals(other, clearDisplayedNote(other, shown))
+        assertEquals(edited, clearDisplayedNote(edited, shown))
+        assertEquals(reentered, clearDisplayedNote(reentered, shown))
+        assertTrue(shown.matches(AlertEvent(original.id, original.label, original.notes, 0, "alert", "first")))
+        assertFalse(shown.matches(AlertEvent(original.id, original.label, original.notes, 0, "alert", "third")))
+    }
+
+    @Test fun revisionsRemainStableDuringSchedulingAndChangeAfterDeletion() {
+        val first = retainNoteRevision(alarm, null) { "first" }
+        assertEquals("first", first.noteRevision)
+        val rescheduled = retainNoteRevision(first.copy(due = 9000), first) { error("Must not change revision") }
+        assertEquals("first", rescheduled.noteRevision)
+        val blank = clearDisplayedNote(rescheduled, first.displayedNote())
+        assertEquals("", blank.notes)
+        assertEquals("", retainNoteRevision(blank, rescheduled) { error("Blank note must not have a revision") }.noteRevision)
+        val newNote = retainNoteRevision(blank.copy(notes = first.notes), blank) { "new" }
+        assertEquals("new", newNote.noteRevision)
+        assertEquals(newNote, clearDisplayedNote(newNote, first.displayedNote()))
+    }
+
+    @Test fun legacyNoteWithoutRevisionIsStillDeletable() {
+        val legacy = alarm.copy(noteRevision = "")
+        assertEquals("", clearDisplayedNote(legacy, legacy.displayedNote()).notes)
+        assertEquals("", retainNoteRevision(legacy.copy(due = 9000), legacy) { "unexpected" }.noteRevision)
+    }
 }

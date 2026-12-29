@@ -32,3 +32,24 @@ internal fun withEditedNote(entry: AlarmEntry, note: String): AlarmEntry =
     entry.copy(notes = note.take(MAX_NOTE_LENGTH))
 
 internal fun AlarmEntry.noteLabel(): String = label.ifBlank { if (isTimer) "Timer" else "Alarm" }
+
+/** A dismissed note belongs to the specific saved note version it showed. */
+internal data class DisplayedNote(val id: Int, val text: String, val revision: String) {
+    fun matches(entry: AlarmEntry) = entry.id == id && entry.notes == text && entry.noteRevision == revision
+    fun matches(event: AlertEvent) = event.id == id && event.notes == text && event.noteRevision == revision
+}
+
+internal fun AlarmEntry.displayedNote() = DisplayedNote(id, notes, noteRevision)
+internal fun AlertEvent.displayedNote() = DisplayedNote(id, notes, noteRevision)
+
+/** Keep revisions through scheduling changes; give changed, nonblank notes a fresh identity. */
+internal fun retainNoteRevision(entry: AlarmEntry, previous: AlarmEntry?, newRevision: () -> String): AlarmEntry =
+    entry.copy(noteRevision = when {
+        entry.notes.isBlank() -> ""
+        previous != null && previous.notes == entry.notes -> previous.noteRevision
+        else -> newRevision()
+    })
+
+/** Clear only the saved note that was actually displayed, never a newly edited note. */
+internal fun clearDisplayedNote(entry: AlarmEntry, shown: DisplayedNote): AlarmEntry =
+    if (shown.matches(entry)) entry.copy(notes = "", noteRevision = "") else entry
