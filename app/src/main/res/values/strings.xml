@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">SilentSignal</string>
+    <string name="widget_label">SilentSignal · Next alarm (1×2)</string>
+    <string name="widget_description">Shows the next scheduled vibration-only alarm and a live countdown.</string>
+    <string name="widget_heading">NEXT</string>
+    <string name="widget_no_alarm_time">—</string>
+    <string name="widget_no_alarm">No alarm</string>
+    <string name="widget_allow_alarms">Allow alarms</string>
+    <string name="widget_accessible_alarm">Next SilentSignal alarm: %1$s, %2$s. Tap to open alarms.</string>
+    <string name="widget_wide_label">SilentSignal · Next alarm (2×1)</string>
+    <string name="widget_countdown_format" formatted="false">in %s</string>
+</resources>

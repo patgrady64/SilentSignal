@@ -1,0 +1,169 @@
+# SilentSignal
+Vibration-only alarms and timers by PGDevHouse.
+
+## Version 2.1 — Custom home order and recurring days
+
+- Drag the six-dot grip on any alarm or timer up or down. The card follows your finger,
+  the highlighted insertion line marks its destination, and the list scrolls near the
+  screen edges. Release to save the order. TalkBack also offers Move up / Move down.
+- Custom order is stored separately from alarm data. Editing, enabling/disabling, firing
+  and snoozing alarms or timers do not change the order or reschedule them. Existing
+  items retain their v2.0 ID order until rearranged. New/duplicated items appear at the end.
+- Recurring days are arranged Monday–Friday on one row and Saturday–Sunday on the next.
+  Existing recurrence bit masks, selected days and alarm schedules remain compatible.
+- Free/Pro behavior and the app ID are unchanged. Keep `silentSignalPro=true` in your
+  local gradle.properties for Pro or build with `-PsilentSignalPro=true`.
+
+### Device checks for 2.1
+
+1. Create several alarms and timers with different lengths/content. Drag the first to
+   last and the last to first using its grip, then drag across multiple cards near the edge.
+2. Confirm normal card scrolling, editing, switches, timer controls and alarm delivery
+   still work. Abort a drag (e.g. receive an alarm); verify the last saved order survives.
+3. Close and reopen the app; edit, snooze, trigger, duplicate and delete items.
+   Confirm custom order persists, and a newly created item appears at the bottom.
+4. Edit an existing recurring alarm; verify the selected days are preserved and the
+   five weekdays fit on one row. Toggle Saturday/Sunday, save, reopen and verify.
+5. Install the Pro build over 2.0 using the same signing key; confirm unlimited slots,
+   saved data, and both next-alarm widgets remain intact.
+
+## Version 2.0 — Saved alarms & timers, notes, auto-snooze
+
+- Home lists all saved, named items (alarms and countdown timers), with live countdowns,
+  edit, duplicate, delete and timer start/pause/resume/reset controls.
+- Free permits three saved items total; Pro permits unlimited. Both editions include all
+  other functionality. Existing over-limit items are retained and remain editable/usable;
+  new slots cannot be created until the free count is below three.
+- Alarms may be one-time, every day, or recurring on selected weekdays. Saving an alarm
+  enables it; saving a timer prepares it for Start.
+- Each item has optional notes. Dismiss (including the notification Dismiss action)
+  stops the alert and displays its notes until Done. Notes are not shown on snooze and
+  require the device to be unlocked if the phone is locked.
+- Settings > Automatic snooze: enable, after 15–300 seconds, snooze for 1–30 minutes,
+  and a maximum of 0–10 automatic snoozes (0 = unlimited). The snooze interval is also
+  used by the alert screen's manual Snooze button. Each item's editor can override defaults.
+  While auto-snooze is eligible, its timeout determines vibration duration; otherwise
+  the ordinary maximum vibration duration applies. Auto-snooze defaults to off.
+- Snoozes are separately scheduled, so the next ordinary recurring alarm is preserved.
+  A new normal occurrence supersedes an outstanding snooze for that same alarm.
+- Existing alarm IDs, settings, widgets and APK application ID are kept. A configured
+  v1.5 singleton timer automatically becomes one saved timer with its previous state.
+- Both existing widgets display the next clock alarm (including a snoozed clock alarm)
+  and open Home. Countdown timers have live countdowns in the app.
+
+## Open and run
+
+1. Back up your existing project or commit local edits. Extract this ZIP. Copy the
+   source over the existing project while preserving .git, local.properties and signing files.
+2. Open the project in Android Studio and sync using the existing project toolchain.
+3. Select the device and Run. Install over the old app using the same signing key to keep data.
+4. Allow exact alarms, notifications and full-screen alarm alerts when prompted.
+5. Test locked/unlocked alarms, reminders, timers and snoozes before relying on them.
+
+## Free and Pro builds
+
+The default build is Free. Pro is a compile-time edition flag, not a billing integration.
+To generate an unlimited-slot test build, use `./gradlew :app:assembleDebug -PsilentSignalPro=true`.
+Use `./gradlew :app:assembleDebug` for Free. Both use the same app ID; the same signing key is
+necessary for an in-place upgrade. To publish/store-monetize Pro, connect authenticated
+purchase entitlement (e.g. Google Play Billing) before release. This update does not charge
+users or offer a nonfunctional purchase button.
+
+Android exact-alarm, notification, full-screen intent, system vibration, battery and
+Do Not Disturb policies can affect alerts. Device force-stop, denied permission and
+manufacturer restrictions can prevent delivery. A powered-off phone cannot vibrate.
+After ordinary reboot and unlock, future schedules are restored; elapsed timers whose
+deadline passed while powered off alert on restore. Missed one-time alarms are disabled;
+recurring clock alarms resume at their next occurrence.
+
+## Device regression checklist
+
+- Install over 1.5 with existing alarms and a running or paused timer; confirm all migrate.
+- Add a one-time alarm, a recurring alarm on selected weekdays, and a timer in Free.
+  Confirm a fourth item and duplication are blocked, but edit/delete still work.
+- Start two saved timers in Pro, pause one, leave the app, and check independent delivery.
+- Enter multiline notes, trigger an alert, dismiss from its full-screen UI and from notification;
+  check notes, Done, lock-screen privacy, and that manual/auto snooze does not show notes.
+- Set auto-snooze after 15 seconds, for 1 minute, max 2; confirm its countdown and repeated
+  delivery; verify disabling/resetting/deleting cancels snoozes. Test unlimited separately.
+- Verify global versus per-item snooze policy; check widgets and countdowns as alarms change.
+- Test the vibration pattern previews and adjusted pulse length; reboot and verify scheduling.
+- Install the Pro build using the same key and verify unlimited slots; return to Free and verify
+  all prior items remain usable with new additions blocked above the limit.
+
+## Historical release notes
+
+## Version 1.1 — Next alarm home-screen widget
+- Long-press an empty area of the Android home screen, choose Widgets, find SilentSignal, and add **Next alarm**.
+- Designed for one launcher column by two launcher rows. Launchers on older Android versions may allocate different physical sizes.
+- Shows the next enabled, upcoming alarm time and weekday, using the phone's 12/24-hour preference.
+- Displays "No alarm" if you have no upcoming active alarms, or "Allow alarms" if exact alarm permission is unavailable.
+- Tapping the widget opens the Alarms screen, even when the app was last open on Timer or Settings.
+- Refreshes whenever an alarm is changed or fires, after reboot and schedule changes, and during periodic widget updates.
+- Timer settings and all existing 1.0 functionality are unchanged.
+
+## Version 1.1.1 — Duplicate launcher resource fix
+
+The original Android Studio template used `ic_launcher.webp` and `ic_launcher_round.webp`.
+Versions 1.0 and 1.1 used PNG fallbacks instead. Copying the new project over the existing project
+could leave both extensions in each density folder, causing Android resource merging to fail.
+
+This release uses the original WebP filenames, with the custom midnight-blue/teal logo retained.
+
+**Recommended:** Extract this archive into a new empty location and open the extracted
+SilentSignal folder in Android Studio. Do not merge it over a previous extraction.
+
+If merging manually into the previous project, copy the fixed resources first, then delete
+only the obsolete `ic_launcher.png` and `ic_launcher_round.png` files from each
+`app/src/main/res/mipmap-mdpi`, `mipmap-hdpi`, `mipmap-xhdpi`, `mipmap-xxhdpi`, and
+`mipmap-xxxhdpi` directory. Keep their WebP counterparts. Keep both adaptive icon XML files
+in `mipmap-anydpi-v26`. Sync and rebuild.
+
+The alarms, timer, vibration patterns and one-column-by-two-row next alarm widget are unchanged.
+
+## Version 1.2 — Two widget designs and 10 vibration patterns
+
+- The original vertical 1×2 Next alarm widget is retained.
+- A new horizontal 2×1 Next alarm widget is also available in the widget picker.
+- Both display the earliest enabled upcoming alarm, respect 12/24-hour preferences, and open Alarms when tapped.
+- Settings now offers ten patterns: Pulse, Short bursts, Long buzz, Double tap, Triple tap, Heartbeat, Rapid pulses, Wave, SOS, and Continuous.
+- Each pattern has a Test button that plays a finite preview; selecting the radio button saves the chosen pattern for alarms and timers.
+- The previous PNG/WebP conflict fix and correct AndroidX ContextCompat import are included.
+- Extract to a new folder or ensure the old conflicting PNG launcher icons have been removed before merging.
+
+## Version 1.3 — Adjustable vibration length and polished widgets
+
+- Settings includes an adjustable pulse length (25%–300% of normal). The motor-on portions change; gaps stay unchanged.
+- Set the maximum alert duration to any whole number between 1 and 300 seconds. Defaults preserve the earlier behavior: 100% pulse length and 300 seconds.
+- Test full duration plays the selected pattern with both settings. Preview one cycle and the individual Test buttons are also available.
+- During a test, a persistent stop control and seconds remaining are displayed above the bottom navigation. Tests stop when leaving Settings or backgrounding the app. A real scheduled alert takes priority over a test.
+- The alert motor uses a finite waveform capped at the chosen duration, plus service cleanup. Continuous mode runs steadily for that duration.
+- The existing 1×2 widget has explicitly centered text and balanced spacing. The 2×1 widget has the time and AM/PM grouped together, with its metadata aligned left.
+- Both prior build fixes remain included.
+
+## Version 1.4 — Full-screen alarm dismiss screen
+
+- User-scheduled alarm and timer alerts use Android's full-screen alarm notification facility.
+- The dedicated SilentSignal alert screen can turn the display on and appear over the lock screen without unlocking the phone. It shows the alert name, time, remaining seconds, and a large DISMISS button.
+- Android may present a heads-up notification instead, especially while the phone is unlocked. The notification can dismiss the alert directly or open the dedicated screen.
+- If SilentSignal is already open, a modal Dismiss dialog appears over the current tab.
+- On Android 14 or newer, grant full-screen intent access through the in-app "Allow alarm pop-ups" prompt if needed.
+- The "Alarm pop-ups" notification channel starts with high importance, no sound, and no channel vibration. Do not assign sound to this channel; custom vibration is driven directly by the app.
+- All existing adjustable duration controls, vibration patterns, widgets and resource/import fixes are preserved.
+- Test both an alarm with the app closed and a locked-screen short timer on the actual phone. The launch behavior is controlled by Android and the device's notification settings.
+
+## Version 1.4.1 — Automatically enable saved alarms
+
+- Saving a new or edited alarm immediately turns it on and schedules its next occurrence.
+- Editing an alarm that was previously disabled re-enables it on save. You can still manually switch it off afterward.
+- The editor shows **Save & turn on**. If exact alarm or notification permission is missing, grant it directly from the editor; it will not silently save a disabled alarm.
+- Existing alarms still turn off after a one-time alert, and repeating alarms continue to reschedule as before.
+
+## Version 1.5 — Live alarm countdowns
+
+- Every enabled alarm in the Alarms tab displays its remaining time as HH:MM:SS, updating once per second.
+- Both the existing 1×2 and 2×1 widgets retain the scheduled alarm time and weekday and now show the countdown to the next enabled alarm.
+- The widget countdown is a native launcher-side Android Chronometer, so it updates while visible without running an app service or sending per-second update broadcasts.
+- The countdown disappears when there is no upcoming enabled alarm or exact alarm permission is not available. It automatically follows the next alarm after an alarm is edited, turned off, deleted, or triggered.
+- The compact widget layouts retain centered vertical labels and left-aligned horizontal metadata.
+- Earlier full-screen alerts, auto-enabling alarms, adjustable vibration lengths and build fixes are included.

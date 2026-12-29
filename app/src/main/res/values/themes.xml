@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SilentSignal" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E202E</item>
+        <item name="android:colorAccent">#4DE0C3</item>
+        <item name="android:statusBarColor">#0E202E</item>
+        <item name="android:navigationBarColor">#142B3D</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
