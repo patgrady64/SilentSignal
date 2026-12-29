@@ -190,16 +190,19 @@ object SignalEngine {
     private fun schedule(c: Context, a: AlarmEntry, snooze: Boolean): Boolean {
         return try {
             if (!canSchedule(c)) false else {
-                // Timers use elapsed time. Snoozes use AlarmClock delivery to avoid idle throttling,
-                // with their elapsed deadline retained for countdowns and clock-change restoration.
+                // Use AlarmClock delivery for all user-facing alerts to avoid idle throttling.
+                // Timers and snoozes retain elapsed deadlines for countdowns and restoration.
                 if (snooze) {
                     val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), FLAGS)
                     manager(c).setAlarmClock(AlarmManager.AlarmClockInfo(a.snoozeDue, open),
                         pending(c, a.id, a.snoozeElapsed, true)!!)
                 } else if (a.isTimer) {
                     val elapsed = a.endElapsed
-                    manager(c).setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                        elapsed, pending(c, a.id, elapsed, snooze)!!)
+                    val wallDeadline = System.currentTimeMillis() +
+                        (elapsed - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                    val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), FLAGS)
+                    manager(c).setAlarmClock(AlarmManager.AlarmClockInfo(wallDeadline, open),
+                        pending(c, a.id, elapsed)!!)
                 } else {
                     val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), FLAGS)
                     manager(c).setAlarmClock(AlarmManager.AlarmClockInfo(a.due, open), pending(c, a.id, a.due)!!)
