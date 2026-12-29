@@ -1,6 +1,35 @@
 # SilentSignal
 Vibration-only alarms and timers by PGDevHouse.
 
+## Version 2.4 — Live notification countdowns
+
+- Each enabled alarm, running timer, and pending snooze has its own silent
+  notification with a live countdown, its name and its scheduled time.
+- The countdown is shown in both the compact and expanded notification. Tap the
+  notification to open that item's notes, as before. Expanding the notification
+  displays a note hint; note contents stay private.
+- Android SystemUI runs each countdown locally without polling, additional services,
+  or periodic notification updates. Regular alarms use wall-clock deadlines; timers
+  and snoozes use their saved elapsed-time deadlines. Scheduling changes, time
+  changes and restores refresh the displayed deadline using the existing notification
+  reconciliation.
+- Turning off an alarm, pausing/resetting a timer, or cancelling its last snooze
+  removes its countdown. Recurring alarms roll to their next scheduled occurrence
+  when the current alarm fires. One-time notes and Pro behavior are unchanged.
+
+### Device checks for 2.4
+
+1. Enable two named alarms and start a timer. Open the notification shade; confirm
+   each has its own name, due time and visibly ticking countdown in the compact
+   and expanded views. Try both light and dark system themes.
+2. Leave the app, lock/unlock the phone, and reopen the notification shade. Confirm
+   countdowns remain current; tapping any notification opens the correct notes.
+3. Pause/resume/reset the timer, disable/re-enable an alarm, snooze and cancel a
+   snooze, and allow a recurring alarm to fire. Verify the correct countdowns
+   disappear or refresh while other notifications remain intact.
+4. Change clock/time zone and reboot; confirm timer/snooze duration and regular
+   alarm deadlines follow the existing restore policy. Check large system text size.
+
 ## Version 2.3 — One-time-use alarm notes
 
 - After dismissing an alarm or timer, **Copy** places the displayed note on the

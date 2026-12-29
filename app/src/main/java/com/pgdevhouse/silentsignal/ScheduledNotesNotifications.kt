@@ -6,6 +6,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import android.text.format.DateFormat
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -20,7 +23,7 @@ internal object ScheduledNotesNotifications {
     private fun ensureChannel(manager: NotificationManager) {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL, "Scheduled alarms & notes", NotificationManager.IMPORTANCE_LOW)
-            channel.description = "Silent reminders while an alarm or timer is scheduled; tap to open its notes."
+            channel.description = "Silent live countdowns for scheduled alarms and timers; tap to open their notes."
             channel.setSound(null, null)
             channel.enableVibration(false)
             channel.setShowBadge(false)
@@ -47,6 +50,9 @@ internal object ScheduledNotesNotifications {
             // Tag namespace prevents collision with the foreground service's untagged notification ID 17.
             manager.activeNotifications.filter { it.tag == TAG && it.id !in desiredIds }
                 .forEach { manager.cancel(TAG, it.id) }
+            // Keep one clock sample for all slots in this reconciliation.
+            val nowWall = System.currentTimeMillis()
+            val nowElapsed = SystemClock.elapsedRealtime()
             desired.forEach { (entry, schedule) ->
                 val intent = AlarmNotesActivity.intent(c, entry.id, schedule.due)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -54,12 +60,25 @@ internal object ScheduledNotesNotifications {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val prefix = if (schedule.snoozed) "Snoozed until" else if (entry.isTimer) "Timer ends" else "Alarm at"
                 val summary = "$prefix ${formatNoteDate(c, schedule.due)}"
+                val countdownBase = scheduledCountdownBase(entry, schedule, nowWall, nowElapsed)
+                val noteHint = if (entry.notes.isNotBlank()) "Tap to read or edit notes" else "Tap to add notes"
+                fun countdownView(expanded: Boolean) = RemoteViews(c.packageName, R.layout.notification_scheduled_countdown).apply {
+                    setTextViewText(R.id.scheduled_notification_title, entry.noteLabel())
+                    setTextViewText(R.id.scheduled_notification_schedule, summary)
+                    setTextViewText(R.id.scheduled_notification_hint, noteHint)
+                    setViewVisibility(R.id.scheduled_notification_hint, if (expanded) View.VISIBLE else View.GONE)
+                    // SystemUI ticks the Chronometer locally, even after the app process exits.
+                    setChronometerCountDown(R.id.scheduled_notification_countdown, true)
+                    setChronometer(R.id.scheduled_notification_countdown, countdownBase,
+                        c.getString(R.string.notification_countdown_format), true)
+                }
                 val notification = NotificationCompat.Builder(c, CHANNEL)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(entry.noteLabel())
                     .setContentText("$summary • Tap for notes")
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(
-                        "$summary\n" + if (entry.notes.isNotBlank()) "Tap to read or edit notes" else "Tap to add notes"))
+                    .setCustomContentView(countdownView(expanded = false))
+                    .setCustomBigContentView(countdownView(expanded = true))
+                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                     .setCategory(NotificationCompat.CATEGORY_REMINDER)
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setPriority(NotificationCompat.PRIORITY_LOW)

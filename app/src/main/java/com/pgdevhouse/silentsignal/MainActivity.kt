@@ -536,7 +536,7 @@ class MainActivity : ComponentActivity() {
                                     store.scheduledNoteNotifications = it
                                 })
                             }
-                            Text("Keep a silent notification for every enabled alarm or running timer. Tap it to open that item's notes.",
+                            Text("Show a live countdown for each enabled alarm, running timer, or snooze. Tap its silent notification to open notes.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -649,7 +649,7 @@ class MainActivity : ComponentActivity() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                    Text("SilentSignal 2.3 • PGDevHouse", style = MaterialTheme.typography.bodySmall,
+                    Text("SilentSignal 2.4 • PGDevHouse", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
