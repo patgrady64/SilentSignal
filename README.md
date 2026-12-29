@@ -1,6 +1,45 @@
 # SilentSignal
 Vibration-only alarms and timers by PGDevHouse.
 
+## Version 2.2 — Notes first
+
+- The top of Home features the nearest scheduled alarm or timer with notes (or a saved
+  note if no active item has one). Every saved item has a direct **Notes** preview or
+  **Add notes** button. The full-screen notes reader/editor saves notes independently
+  without arming, cancelling, or rescheduling the item.
+- When creating or editing an alarm or timer, the notes field is now the first field.
+- When you turn off a future scheduled alarm with notes, it switches off immediately
+  and asks **View notes** or **Not now**. Resetting a running timer or cancelling a
+  standalone snooze with notes also offers this prompt. Reading notes never rearms it.
+- Every enabled alarm, running timer, or pending snooze gets its own low-importance,
+  silent notification with the scheduled time. Tap that notification to open the
+  matching item's notes, or add notes if empty. Note contents are not included in the
+  notification itself. Notifications use their own tag and channel, separate from
+  actual full-screen vibration alerts. On an unlocked Android device the system may
+  allow ongoing notifications to be dismissed; they refresh on resume or schedule changes.
+- Settings > **Scheduled notes notifications** toggles these passive notifications
+  independently of real alarm alerts. Android notification and exact-alarm permissions
+  must be allowed. The notes screen itself works even when notifications are disabled.
+- The existing post-dismiss notes screen, snooze rules, widgets, custom Home order,
+  application ID and Pro flag are unchanged.
+
+### Device checks for 2.2
+
+1. Tap Add notes from an enabled alarm on Home. Save a multiline note; verify the time
+   and enabled state are unchanged. Confirm the note preview appears at the top of Home.
+2. Enable two alarms (one without notes); expand the notification shade. Verify both
+   silent notifications show the right name/time, tap each, and check that the matching
+   notes page opens without dismissing or rescheduling the alarm.
+3. Disable a future alarm with notes; choose View notes, and then Not now on another
+   alarm. Both should remain disabled and their scheduled notifications should disappear.
+4. Trigger one-time/recurring alarms and timers, snooze/cancel snooze, edit/delete them
+   and reboot. Confirm the matching scheduled notification updates or disappears
+   independently of the active vibration alert and post-dismiss notes screen.
+5. Turn off Scheduled notes notifications in Settings and confirm actual alarm alerts
+   continue working. Re-enable the setting; scheduled notifications return.
+6. On a locked device, verify tapping the note notification requires unlocking before
+   note text is visible. Verify existing notes, saved order and Pro slots after upgrade.
+
 ## Version 2.1 — Custom home order and recurring days
 
 - Drag the six-dot grip on any alarm or timer up or down. The card follows your finger,

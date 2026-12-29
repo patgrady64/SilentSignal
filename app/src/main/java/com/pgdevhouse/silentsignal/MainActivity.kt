@@ -42,6 +42,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
     }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshPermissions()
+        ScheduledNotesNotifications.refresh(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,6 +113,7 @@ class MainActivity : ComponentActivity() {
         resumed = true
         refreshPermissions()
         NextAlarmWidget.refreshAll(this)
+        ScheduledNotesNotifications.refresh(this)
     }
     override fun onPause() {
         resumed = false
@@ -201,6 +204,7 @@ class MainActivity : ComponentActivity() {
         var pulsePercent by remember { mutableIntStateOf(store.pulseLengthPercent) }
         var durationText by remember { mutableStateOf(store.alertDurationSeconds.toString()) }
         var policy by remember { mutableStateOf(store.snooze) }
+        var scheduledNotifications by remember { mutableStateOf(store.scheduledNoteNotifications) }
         val validDuration = durationText.toIntOrNull()?.takeIf {
             it in VibrationPatterns.MIN_ALERT_SECONDS..VibrationPatterns.MAX_ALERT_SECONDS
         }
@@ -211,6 +215,8 @@ class MainActivity : ComponentActivity() {
         var showAdd by remember { mutableStateOf(false) }
         var showPro by remember { mutableStateOf(false) }
         var toDelete by remember { mutableStateOf<AlarmEntry?>(null) }
+        var disabledNoteId by rememberSaveable { mutableIntStateOf(-1) }
+        var disabledNoteDue by rememberSaveable { mutableLongStateOf(0L) }
         val context = this@MainActivity
         val ready = exactPermission && notificationPermission && SignalEngine.vibrator(context).hasVibrator()
         fun reload() {
@@ -226,11 +232,22 @@ class MainActivity : ComponentActivity() {
             editing = null; newTimer = timer; showEditor = true
         }
         fun update(entry: AlarmEntry) { store.replace(entry); reload() }
+        fun openNotes(entry: AlarmEntry, edit: Boolean = entry.notes.isBlank(),
+                      due: Long = scheduledNoteFor(entry)?.due ?: 0L) {
+            startActivity(AlarmNotesActivity.intent(context, entry.id, due, edit))
+        }
+        fun offerNotesAfterDisable(entry: AlarmEntry) {
+            val prompt = earlyNotePrompt(entry, System.currentTimeMillis()) ?: return
+            disabledNoteDue = prompt.due
+            disabledNoteId = entry.id
+        }
         fun disable(entry: AlarmEntry) {
-            SignalEngine.cancelAll(context, entry.id)
-            SignalService.cancelSlot(entry.id)
-            update(entry.copy(enabled = false, due = 0L, endElapsed = 0L,
+            val latest = store.alarms().firstOrNull { it.id == entry.id } ?: return
+            SignalEngine.cancelAll(context, latest.id)
+            SignalService.cancelSlot(latest.id)
+            update(latest.copy(enabled = false, due = 0L, endElapsed = 0L,
                 snoozeDue = 0L, snoozeElapsed = 0L, autoCount = 0))
+            offerNotesAfterDisable(latest)
         }
         LaunchedEffect(tab) {
             if (tab != "Home") reorder.cancel()
@@ -290,6 +307,24 @@ class MainActivity : ComponentActivity() {
                         Text("SilentSignal", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(if (BuildConfig.PRO_ENABLED) "Pro" else "Feel the alert. Skip the noise.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (tab == "Home") {
+                    featuredNote(orderedEntries)?.let { item ->
+                        val schedule = scheduledNoteFor(item)
+                        Card(onClick = { openNotes(item) }, modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(if (schedule != null) "Next alarm notes" else "Saved alarm notes",
+                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(item.noteLabel() + (schedule?.let { " • " + formatNoteDate(context, it.due) } ?: ""),
+                                    style = MaterialTheme.typography.bodyMedium)
+                                Text(item.notes.ifBlank { "No notes yet" }, style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                Text(if (item.notes.isBlank()) "+ Add notes" else "View or edit notes",
+                                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                            }
+                        }
                     }
                 }
                 if (!SignalEngine.vibrator(context).hasVibrator())
@@ -401,7 +436,6 @@ class MainActivity : ComponentActivity() {
                                         if (entry.snoozing) Text("Snoozed • " + formatDuration((entry.snoozeElapsed - elapsedNow).coerceAtLeast(0)),
                                             color = MaterialTheme.colorScheme.primary)
                                         if (inAlert) Text("Alert active", color = MaterialTheme.colorScheme.primary)
-                                        if (entry.notes.isNotBlank()) Text("Notes saved", style = MaterialTheme.typography.labelMedium)
                                     }
                                     if (!entry.isTimer) Switch(checked = entry.enabled || entry.snoozing, enabled = !inAlert,
                                         onCheckedChange = { enabled ->
@@ -413,6 +447,20 @@ class MainActivity : ComponentActivity() {
                                                 else error = "The alarm could not be scheduled."
                                             }
                                         })
+                                }
+                                if (entry.notes.isNotBlank()) {
+                                    OutlinedCard(onClick = { openNotes(entry, edit = false) }, modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("Notes", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                            Text(entry.notes, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                            Text("View or edit", style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { openNotes(entry, edit = true) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("+ Add notes")
+                                    }
                                 }
                                 if (entry.isTimer) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -430,16 +478,21 @@ class MainActivity : ComponentActivity() {
                                             reload()
                                         }) { Text(if (entry.enabled) "Pause" else if (entry.remainingMs in 1 until entry.durationMs) "Resume" else "Start") }
                                         OutlinedButton(enabled = !inAlert, onClick = {
-                                            SignalEngine.cancelAll(context, entry.id)
-                                            SignalService.cancelSlot(entry.id)
-                                            update(entry.copy(enabled = false, due = 0, endElapsed = 0, remainingMs = entry.durationMs,
+                                            val latest = store.alarms().firstOrNull { it.id == entry.id } ?: return@OutlinedButton
+                                            SignalEngine.cancelAll(context, latest.id)
+                                            SignalService.cancelSlot(latest.id)
+                                            update(latest.copy(enabled = false, due = 0, endElapsed = 0, remainingMs = latest.durationMs,
                                                 snoozeDue = 0, snoozeElapsed = 0, autoCount = 0))
+                                            offerNotesAfterDisable(latest)
                                         }) { Text("Reset") }
                                     }
                                 }
                                 if (entry.snoozing) TextButton(onClick = {
-                                    SignalEngine.cancel(context, entry.id, true)
-                                    update(entry.copy(snoozeDue = 0, snoozeElapsed = 0, autoCount = 0))
+                                    val latest = store.alarms().firstOrNull { it.id == entry.id } ?: return@TextButton
+                                    SignalEngine.cancel(context, latest.id, true)
+                                    update(latest.copy(snoozeDue = 0, snoozeElapsed = 0, autoCount = 0))
+                                    // A recurring alarm remains enabled; a standalone snooze is now turned off.
+                                    if (!latest.enabled) offerNotesAfterDisable(latest)
                                 }) { Text("Cancel snooze") }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TextButton(enabled = !inAlert, onClick = {
@@ -473,6 +526,20 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Scheduled notes notifications", Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium)
+                                Switch(checked = scheduledNotifications, onCheckedChange = {
+                                    scheduledNotifications = it
+                                    store.scheduledNoteNotifications = it
+                                })
+                            }
+                            Text("Keep a silent notification for every enabled alarm or running timer. Tap it to open that item's notes.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Automatic snooze", style = MaterialTheme.typography.titleLarge)
@@ -582,7 +649,7 @@ class MainActivity : ComponentActivity() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                    Text("SilentSignal 2.1 • PGDevHouse", style = MaterialTheme.typography.bodySmall,
+                    Text("SilentSignal 2.2 • PGDevHouse", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -637,6 +704,17 @@ class MainActivity : ComponentActivity() {
                     toDelete = null; reload()
                 }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } })
         }
+        entries.firstOrNull { it.id == disabledNoteId }?.let { entry ->
+            AlertDialog(onDismissRequest = { disabledNoteId = -1 },
+                title = { Text(if (entry.isTimer) "Timer stopped" else "Alarm turned off") },
+                text = { Text("Would you like to read the notes for ${entry.noteLabel()} now?") },
+                confirmButton = { TextButton(onClick = {
+                    val due = disabledNoteDue
+                    disabledNoteId = -1
+                    openNotes(entry, edit = false, due = due)
+                }) { Text("View notes") } },
+                dismissButton = { TextButton(onClick = { disabledNoteId = -1 }) { Text("Not now") } })
+        }
         if (error.isNotEmpty()) AlertDialog(onDismissRequest = { error = "" }, title = { Text("SilentSignal") },
             text = { Text(error) }, confirmButton = { TextButton(onClick = { error = "" }) { Text("OK") } })
     }
@@ -676,6 +754,12 @@ class MainActivity : ComponentActivity() {
         AlertDialog(onDismissRequest = onClose, title = { Text((if (entry == null) "New " else "Edit ") + if (isTimer) "timer" else "alarm") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(value = notes, onValueChange = { notes = it.take(MAX_NOTE_LENGTH) },
+                        label = { Text("Alarm notes (optional)") }, placeholder = { Text("What do you want to remember?") },
+                        minLines = 3, maxLines = 7, modifier = Modifier.fillMaxWidth())
+                    Text("Read from Home or the scheduled notification. Shown automatically after dismissing the alert.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    HorizontalDivider()
                     OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, label = { Text("Name") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     if (isTimer) {
@@ -729,10 +813,6 @@ class MainActivity : ComponentActivity() {
                         if (!ready) Text("Enable required permissions on Home before saving.", color = MaterialTheme.colorScheme.error)
                         else Text("Saving turns the alarm on automatically.", style = MaterialTheme.typography.bodySmall)
                     }
-                    OutlinedTextField(value = notes, onValueChange = { notes = it.take(4000) },
-                        label = { Text("Notes (optional)") }, minLines = 3, maxLines = 7, modifier = Modifier.fillMaxWidth())
-                    Text("Shown only after you dismiss the alert, not when snoozing.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     HorizontalDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Customize snooze for this item", Modifier.weight(1f))

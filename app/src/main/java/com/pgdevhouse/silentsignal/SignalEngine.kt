@@ -58,8 +58,21 @@ class SignalStore(val context: Context) {
     fun saveAlarms(entries: List<AlarmEntry>) {
         prefs.edit().putString("alarms", encode(entries)).putBoolean("savedSlotsV2", true).apply()
         NextAlarmWidget.refreshAll(context)
+        ScheduledNotesNotifications.refresh(context, entries)
     }
     fun replace(entry: AlarmEntry) = saveAlarms(alarms().filterNot { it.id == entry.id } + entry)
+    fun updateNote(id: Int, note: String): AlarmEntry? {
+        val latest = alarms().firstOrNull { it.id == id } ?: return null
+        return withEditedNote(latest, note).also { replace(it) }
+    }
+
+    var scheduledNoteNotifications: Boolean
+        get() = prefs.getBoolean("scheduledNoteNotifications", true)
+        set(value) {
+            prefs.edit().putBoolean("scheduledNoteNotifications", value).apply()
+            ScheduledNotesNotifications.refresh(context)
+        }
+
     fun nextId(): Int {
         val id = maxOf(prefs.getInt("nextId", 1), (alarms().maxOfOrNull { it.id } ?: 0) + 1)
         prefs.edit().putInt("nextId", id + 1).apply()
@@ -200,7 +213,10 @@ object SignalEngine {
     }
     fun restore(c: Context, reboot: Boolean, timeChanged: Boolean) {
         val store = SignalStore(c)
-        if (!canSchedule(c)) return
+        if (!canSchedule(c)) {
+            ScheduledNotesNotifications.refresh(c)
+            return
+        }
         val now = System.currentTimeMillis()
         val elapsed = SystemClock.elapsedRealtime()
         store.saveAlarms(store.alarms().map { original ->

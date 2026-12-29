@@ -33,6 +33,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".AlarmNotesActivity"
+            android:exported="false"
+            android:theme="@style/Theme.SilentSignal"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".AlarmAlertActivity"
             android:exported="false"
             android:excludeFromRecents="true"
