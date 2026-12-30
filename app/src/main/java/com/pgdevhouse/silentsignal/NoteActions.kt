@@ -31,15 +31,15 @@ internal fun NoteActions(onCopy: () -> Unit, onDelete: () -> Unit) {
         }
         OutlinedButton(onClick = { confirm = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            Text("Delete")
+            Text("Archive")
         }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("Delete notes?") },
-        text = { Text("These notes will be cleared. Your alarm or timer and its schedule will be kept.") },
+        title = { Text("Move note to History?") },
+        text = { Text("The text will stay in Notes → History. This removes it from the alarm or timer without changing the schedule.") },
         confirmButton = { TextButton(onClick = { confirm = false; onDelete() },
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete notes") } },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Archive") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
     )
 }

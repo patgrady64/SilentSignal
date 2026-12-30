@@ -1,5 +1,29 @@
 # SilentSignal
-Vibration-only alarms and timers by PGDevHouse.
+Vibration-first alarms and timers by PGDevHouse.
+
+## Version 2.5.0 — Emergency audio and saved notes
+
+**Vibration first. Sound when you need it.**
+
+- Turn on **Emergency audio** to add a repeating beep after 1–10 snoozes. Both manual and automatic snoozes count. The first alert stays vibration-only. Sound is off by default.
+- Set a default under **Settings → Snooze & emergency audio**, or edit an individual alarm or timer to override it. For a hands-free backup, turn on auto-snooze and allow at least as many snoozes as the sound threshold. Use the two-second test to check Android alarm volume.
+- Open **Notes** to search current notes, or tap **+ Note** to save a thought without an alarm. Saved text stays available after dismissal. Earlier versions and notes from removed alarms appear in **History**. Restore a version to its original item or copy its text.
+- Countdown timers use Android alarm-clock scheduling for screen-off delivery.
+
+Free includes three alarm and timer slots combined. Quick notes use no slots. Android 7.0 or newer is required. Install over the existing signed Free edition to keep its data.
+
+Do Not Disturb, alarm volume and audio routing may limit sound. Test on your own device with the screen locked before relying on a wake-up. The backup is triggered by snoozes and depends on Android delivering the alert.
+
+### Testing this update
+
+1. Update over an existing installation. Check alarm labels, scheduled times, notes, widget and vibration pattern. Verify emergency audio is off. Existing per-item snooze overrides keep their own settings.
+2. Set a short countdown with a per-item override. Choose an automatic delay of 15 seconds, a 1-minute snooze, limit 1 and sound after 1. Lock the phone. Expect vibration on the first alert, then vibration and beeps on the next alert about 75 seconds later. Dismiss and check that sound stops. Start fresh and check it is silent again.
+3. Check a manual snooze, a mix of manual and automatic snoozes, cancellation, reboot while snoozing, closely spaced alerts and a recurring alarm. The next regular occurrence starts over. With auto-snooze off, unattended alarms never advance to audio. With a low limit, check the warning and the button to raise it.
+4. Save a multiline note, dismiss the alert, then edit the note twice. Check Notes → Current and History, copy and restore an earlier version, and confirm that the schedule and active snooze were preserved. Remove the alarm and confirm that History still has its text. Save a quick note, fully close the app and reopen it. Delete only one archived copy and verify the other versions remain.
+5. Run the Android instrumentation tests on an isolated test device with no personal alarms. Free and personal Pro have the same package ID and different signing keys. Use separate devices for testing.
+
+Notes stay in app data and follow the existing Android backup policy. Saving an edit or removing an alarm archives the previous nonblank text. History is retained until you explicitly delete its copies. Notes that were already erased before this upgrade cannot be recovered.
+
 
 ## Version 2.4 — Live notification countdowns
 

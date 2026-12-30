@@ -12,9 +12,11 @@ import org.json.JSONObject
 import java.util.UUID
 
 private fun JSONObject.policy(): SnoozePolicy = SnoozePolicy(optBoolean("enabled"),
-    optInt("after", 60), optInt("minutes", 5), optInt("max", 3)).normalized()
+    optInt("after", 60), optInt("minutes", 5), optInt("max", 3),
+    optBoolean("emergencyEnabled", false), optInt("emergencyAfter", 3)).normalized()
 private fun SnoozePolicy.json() = JSONObject().put("enabled", enabled).put("after", afterSeconds)
     .put("minutes", minutes).put("max", maxAutomatic)
+    .put("emergencyEnabled", emergencyEnabled).put("emergencyAfter", emergencyAfter)
 
 class SignalStore(val context: Context) {
     val prefs = context.getSharedPreferences("silent_signal", Context.MODE_PRIVATE)
@@ -27,7 +29,9 @@ class SignalStore(val context: Context) {
                 o.getString("label"), o.getBoolean("daily"), o.getBoolean("enabled"), o.optLong("due"),
                 o.optString("notes"), o.optInt("repeatMask"), o.optLong("durationMs"),
                 o.optLong("remainingMs"), o.optLong("endElapsed"), o.optLong("snoozeDue"),
-                o.optLong("snoozeElapsed"), o.optInt("autoCount"), o.optJSONObject("snoozeOverride")?.policy(), o.optString("noteRevision"))
+                o.optLong("snoozeElapsed"), o.optInt("autoCount"), o.optJSONObject("snoozeOverride")?.policy(),
+                o.optString("noteRevision"), o.optInt("snoozeCount", o.optInt("autoCount")).coerceAtLeast(0),
+                o.optLong("noteSavedAt"))
         }
     }
     private fun encode(entries: List<AlarmEntry>): String {
@@ -35,9 +39,9 @@ class SignalStore(val context: Context) {
         entries.forEach { e -> a.put(JSONObject().apply {
             put("id", e.id); put("hour", e.hour); put("minute", e.minute)
             put("label", e.label); put("daily", e.daily); put("enabled", e.enabled); put("due", e.due)
-            put("notes", e.notes); put("noteRevision", e.noteRevision); put("repeatMask", e.repeatMask); put("durationMs", e.durationMs)
+            put("notes", e.notes); put("noteSavedAt", e.noteSavedAt); put("noteRevision", e.noteRevision); put("repeatMask", e.repeatMask); put("durationMs", e.durationMs)
             put("remainingMs", e.remainingMs); put("endElapsed", e.endElapsed)
-            put("snoozeDue", e.snoozeDue); put("snoozeElapsed", e.snoozeElapsed); put("autoCount", e.autoCount)
+            put("snoozeDue", e.snoozeDue); put("snoozeElapsed", e.snoozeElapsed); put("autoCount", e.autoCount); put("snoozeCount", e.snoozeCount)
             e.snoozeOverride?.let { put("snoozeOverride", it.json()) }
         }) }
         return a.toString()
@@ -57,8 +61,18 @@ class SignalStore(val context: Context) {
     }
     fun saveAlarms(entries: List<AlarmEntry>) {
         val previous = readEntries().associateBy { it.id }
-        val saved = entries.map { retainNoteRevision(it, previous[it.id]) { UUID.randomUUID().toString() } }
-        prefs.edit().putString("alarms", encode(saved)).putBoolean("savedSlotsV2", true).apply()
+        val now = System.currentTimeMillis()
+        val saved = entries.map {
+            val prior = previous[it.id]
+            retainNoteRevision(it, prior) { UUID.randomUUID().toString() }
+                .copy(noteSavedAt = noteTimestamp(it, prior, now))
+        }
+        // Archive changed or removed notes in the same preferences transaction as the edit.
+        val editor = prefs.edit()
+        replacedNotes(previous.values, saved).forEach { old ->
+            editor.archiveNote(old.id, old.noteLabel(), old.notes, old.noteRevision, old.noteSavedAt, now)
+        }
+        editor.putString("alarms", encode(saved)).putBoolean("savedSlotsV2", true).apply()
         NextAlarmWidget.refreshAll(context)
         ScheduledNotesNotifications.refresh(context, saved)
     }
@@ -117,7 +131,8 @@ class SignalStore(val context: Context) {
         return (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             AlertEvent(o.getInt("id"), o.getString("label"), o.optString("notes"),
-                o.optInt("count"), o.getString("token"), o.optString("noteRevision"))
+                o.optInt("count"), o.getString("token"), o.optString("noteRevision"),
+                o.optInt("snoozeCount", o.optInt("count")))
         }
     }
     private fun writeFinished(events: List<AlertEvent>) {
@@ -125,7 +140,7 @@ class SignalStore(val context: Context) {
         events.forEach { event ->
             array.put(JSONObject().put("id", event.id).put("label", event.label)
                 .put("notes", event.notes).put("count", event.autoCount).put("token", event.token)
-                .put("noteRevision", event.noteRevision))
+                .put("noteRevision", event.noteRevision).put("snoozeCount", event.snoozeCount))
         }
         prefs.edit().putString("finishedAlerts", array.toString()).apply()
     }
@@ -171,7 +186,7 @@ object SignalEngine {
     fun nextTime(hour: Int, minute: Int, now: Long = System.currentTimeMillis()): Long =
         AlarmEntry(0, hour, minute, "", false, false).nextOccurrence(now)
     fun armAlarm(entry: AlarmEntry, now: Long = System.currentTimeMillis()): AlarmEntry =
-        entry.copy(enabled = true, due = entry.nextOccurrence(now), snoozeDue = 0, snoozeElapsed = 0, autoCount = 0)
+        entry.clearSnooze().copy(enabled = true, due = entry.nextOccurrence(now))
 
     private fun pending(c: Context, id: Int, due: Long = 0L, snooze: Boolean = false, flags: Int = FLAGS) =
         PendingIntent.getBroadcast(c, id, Intent(c, SignalReceiver::class.java)
@@ -213,9 +228,8 @@ object SignalEngine {
     }
     fun startTimer(c: Context, entry: AlarmEntry, duration: Long): Boolean {
         if (!entry.isTimer || duration <= 0L) return false
-        val t = entry.copy(enabled = true, remainingMs = duration,
-            endElapsed = SystemClock.elapsedRealtime() + duration, due = System.currentTimeMillis() + duration,
-            snoozeDue = 0, snoozeElapsed = 0, autoCount = 0)
+        val t = entry.clearSnooze().copy(enabled = true, remainingMs = duration,
+            endElapsed = SystemClock.elapsedRealtime() + duration, due = System.currentTimeMillis() + duration)
         if (!scheduleAlarm(c, t)) return false
         cancel(c, entry.id, true)
         SignalStore(c).replace(t)
@@ -225,9 +239,8 @@ object SignalEngine {
         val store = SignalStore(c)
         val entry = store.alarms().firstOrNull { it.id == event.id } ?: return false
         val ms = policy.minutes * 60_000L
-        val updated = entry.copy(snoozeDue = System.currentTimeMillis() + ms,
-            snoozeElapsed = SystemClock.elapsedRealtime() + ms,
-            autoCount = event.autoCount + if (automatic) 1 else 0)
+        val updated = entry.withSnooze(event, automatic, System.currentTimeMillis() + ms,
+            SystemClock.elapsedRealtime() + ms)
         if (!scheduleSnooze(c, updated)) return false
         store.replace(updated)
         return true
@@ -293,7 +306,7 @@ object SignalEngine {
     fun ensureChannel(c: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL, "Alarm pop-ups", NotificationManager.IMPORTANCE_HIGH)
-            channel.description = "Vibration-only alarm and timer alerts"
+            channel.description = "Alarm and timer controls"
             channel.setSound(null, null)
             channel.enableVibration(false)
             c.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -311,7 +324,7 @@ class SignalReceiver : BroadcastReceiver() {
         val a = store.alarms().firstOrNull { it.id == id } ?: return
         if (snooze) {
             if (!a.snoozing || a.snoozeElapsed != due) return
-            store.replace(a.copy(snoozeDue = 0, snoozeElapsed = 0))
+            store.replace(a.clearSnooze())
         } else {
             if (!a.enabled || (if (a.isTimer) a.endElapsed else a.due) != due) return
             val updated = when {
@@ -322,12 +335,13 @@ class SignalReceiver : BroadcastReceiver() {
             // A normal occurrence supersedes any previous pending snooze of that slot.
             SignalEngine.cancel(c, id, true)
             if (updated.enabled) SignalEngine.scheduleAlarm(c, updated)
-            store.replace(updated.copy(snoozeDue = 0, snoozeElapsed = 0, autoCount = 0))
+            store.replace(updated.clearSnooze())
         }
         try {
             ContextCompat.startForegroundService(c, Intent(c, SignalService::class.java)
                 .putExtra("id", id).putExtra("label", a.label.ifBlank { if (a.isTimer) "Timer" else "Alarm" })
-                .putExtra("notes", a.notes).putExtra("noteRevision", a.noteRevision).putExtra("count", if (snooze) a.autoCount else 0))
+                .putExtra("notes", a.notes).putExtra("noteRevision", a.noteRevision).putExtra("count", if (snooze) a.autoCount else 0)
+                .putExtra("snoozeCount", if (snooze) a.snoozeCount else 0))
         } catch (e: RuntimeException) {
             Log.e("SilentSignal", "Could not start alert service", e)
             if (!SignalService.running) SignalEngine.vibrate(c, store.pattern, false)
@@ -377,11 +391,13 @@ class SignalService : Service() {
     }
     private val queue = ArrayDeque<AlertEvent>()
     private val handler = Handler(Looper.getMainLooper())
+    private val tone = EmergencyTone()
     private var wakeLock: PowerManager.WakeLock? = null
     private var currentPolicy = SnoozePolicy()
     private var deadlineForPolicyReady = false
     private val endAlert = Runnable {
         val event = current ?: return@Runnable
+        tone.stop()
         if (currentPolicy.canAutoSnooze(event.autoCount)) {
             if (!snoozeCurrent(event.token, true)) {
                 // Leave a dismissible notification if Android refuses to schedule the snooze.
@@ -402,7 +418,7 @@ class SignalService : Service() {
                 SignalStore(this).archiveFinished(event)
                 finishCurrent(event.token, false)
             }
-            else showNotification(event, "Vibration finished • Tap to dismiss", false)
+            else showNotification(event, "Alert finished • Tap to dismiss", false)
         }
     }
 
@@ -412,7 +428,7 @@ class SignalService : Service() {
         if (intent == null) { stopSelf(); return START_NOT_STICKY }
         val event = AlertEvent(intent.getIntExtra("id", -1), intent.getStringExtra("label") ?: "SilentSignal",
             intent.getStringExtra("notes") ?: "", intent.getIntExtra("count", 0), UUID.randomUUID().toString(),
-            intent.getStringExtra("noteRevision").orEmpty())
+            intent.getStringExtra("noteRevision").orEmpty(), intent.getIntExtra("snoozeCount", 0))
         queue.addLast(event)
         if (current == null) startNext()
         else if (deadlineElapsed == 0L) current?.let {
@@ -452,14 +468,25 @@ class SignalService : Service() {
         // Auto-snooze timing takes precedence over ordinary vibration duration while eligible.
         val seconds = if (currentPolicy.canAutoSnooze(event.autoCount)) currentPolicy.afterSeconds
             else store.alertDurationSeconds
-        showNotification(event, "Vibration alert • Tap to open or dismiss", true)
+        EmergencyTone.preview.stop()
+        val useSound = currentPolicy.shouldSound(event.snoozeCount)
+        val detail = if (useSound) "Emergency audio • Snoozed ${event.snoozeCount}×" else "Vibration alert"
+        showNotification(event, "$detail • Tap to open or dismiss", true)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SilentSignal:Alert").apply {
                 setReferenceCounted(false); acquire(seconds * 1000L + 5000L)
             }
-        SignalEngine.vibrate(this, store.pattern, true, seconds)
+        // Keep both outputs independent. Even a motor error must leave the snooze timer running.
         deadlineElapsed = SystemClock.elapsedRealtime() + seconds * 1000L
         handler.postDelayed(endAlert, seconds * 1000L)
+        if (useSound && !tone.play(seconds)) {
+            showNotification(event, "Audio unavailable • Tap to open or dismiss", false)
+        }
+        try {
+            SignalEngine.vibrate(this, store.pattern, true, seconds)
+        } catch (failure: RuntimeException) {
+            Log.w("SilentSignal", "Vibration unavailable", failure)
+        }
     }
     private fun releaseWake() {
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -474,6 +501,7 @@ class SignalService : Service() {
     private fun finishCurrent(token: String, snoozed: Boolean): AlertEvent? {
         val event = current?.takeIf { it.token == token } ?: return null
         handler.removeCallbacks(endAlert)
+        tone.stop()
         SignalEngine.vibrator(this).cancel()
         releaseWake()
         current = null
@@ -482,7 +510,7 @@ class SignalService : Service() {
         if (!snoozed) {
             val store = SignalStore(this)
             store.alarms().firstOrNull { it.id == event.id }?.let {
-                if (!it.snoozing && it.autoCount != 0) store.replace(it.copy(autoCount = 0))
+                if (!it.snoozing && (it.autoCount != 0 || it.snoozeCount != 0)) store.replace(it.clearSnooze())
             }
         }
         if (queue.isNotEmpty()) startNext() else stopSelf()
@@ -490,6 +518,7 @@ class SignalService : Service() {
     }
     override fun onDestroy() {
         handler.removeCallbacks(endAlert)
+        tone.stop()
         releaseWake()
         SignalEngine.vibrator(this).cancel()
         current = null

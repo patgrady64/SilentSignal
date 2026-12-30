@@ -108,6 +108,9 @@ class AlarmNotesActivity : ComponentActivity() {
                                 editing = false
                                 keyboard?.hide()
                                 error = ""
+                                Toast.makeText(this@AlarmNotesActivity,
+                                    if (saved.notes.isBlank()) "Previous text moved to History" else "Saved in Notes",
+                                    Toast.LENGTH_SHORT).show()
                             }
                         }) { Text("Save notes") }
                         OutlinedButton(onClick = { close() }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
@@ -128,8 +131,8 @@ class AlarmNotesActivity : ComponentActivity() {
                                         entry = saved
                                         draft = saved?.notes.orEmpty()
                                         Toast.makeText(this@AlarmNotesActivity,
-                                            if (saved?.notes?.isNotBlank() == true) "Deleted displayed note; newer notes kept"
-                                            else "Notes deleted", Toast.LENGTH_SHORT).show()
+                                            if (saved?.notes?.isNotBlank() == true) "Newer notes kept"
+                                            else "Saved in Notes → History", Toast.LENGTH_SHORT).show()
                                     })
                             }
                         }

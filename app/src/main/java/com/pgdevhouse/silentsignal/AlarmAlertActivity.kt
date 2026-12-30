@@ -49,7 +49,7 @@ class AlarmAlertActivity : ComponentActivity() {
         savedInstanceState?.getParcelableArrayList<Bundle>("dismissedNotes")?.forEach { item ->
             dismissedNotes.add(AlertEvent(item.getInt("id"), item.getString("label").orEmpty(),
                 item.getString("notes").orEmpty(), item.getInt("count"), item.getString("token").orEmpty(),
-                item.getString("revision").orEmpty()))
+                item.getString("revision").orEmpty(), item.getInt("snoozeCount", item.getInt("count"))))
         }
         lockScreenAlert(dismissedNotes.isEmpty())
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -62,7 +62,7 @@ class AlarmAlertActivity : ComponentActivity() {
         outState.putParcelableArrayList("dismissedNotes", ArrayList(dismissedNotes.map { event ->
             Bundle().apply {
                 putInt("id", event.id); putString("label", event.label); putString("notes", event.notes)
-                putInt("count", event.autoCount); putString("token", event.token); putString("revision", event.noteRevision)
+                putInt("count", event.autoCount); putInt("snoozeCount", event.snoozeCount); putString("token", event.token); putString("revision", event.noteRevision)
             }
         }))
         super.onSaveInstanceState(outState)
@@ -102,8 +102,8 @@ class AlarmAlertActivity : ComponentActivity() {
         val shown = event.displayedNote()
         val latest = SignalStore(this).deleteNote(shown)
         dismissedNotes.removeAll { shown.matches(it) }
-        Toast.makeText(this, if (latest?.notes?.isNotBlank() == true) "Deleted displayed note; newer notes kept"
-            else "Notes deleted", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (latest?.notes?.isNotBlank() == true) "Newer notes kept"
+            else "Saved in Notes → History", Toast.LENGTH_SHORT).show()
         afterNoteClosed()
     }
     @Composable
@@ -157,9 +157,15 @@ class AlarmAlertActivity : ComponentActivity() {
                         Text(DateFormat.getTimeFormat(this@AlarmAlertActivity).format(Date(started.takeIf { it > 0 } ?: System.currentTimeMillis())),
                             fontSize = 52.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.primary)
                         Text(event?.label.orEmpty(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Text(if (secondsLeft > 0) "Vibrating now" else "Vibration finished", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         event?.let {
                             val policy = SignalService.policyFor(this@AlarmAlertActivity, it)
+                            val status = when {
+                                secondsLeft == 0L -> "Alert finished"
+                                policy.shouldSound(it.snoozeCount) -> "Emergency audio • Snoozed ${it.snoozeCount}×"
+                                policy.shouldSound(it.snoozeCount + 1) -> "Vibrating • Next snooze adds sound"
+                                else -> "Vibrating now"
+                            }
+                            Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                             if (secondsLeft > 0) Text(if (policy.canAutoSnooze(it.autoCount)) "Auto-snooze in $secondsLeft s" else "$secondsLeft s remaining")
                         }
                         if (queued > 0) Text("$queued additional alert(s) waiting", color = MaterialTheme.colorScheme.primary)

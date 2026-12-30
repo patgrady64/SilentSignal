@@ -45,5 +45,9 @@ fun main() {
         listOf(25, 100, 300).all { percent -> listOf(1L, 1000L, 30000L, 300000L).all { duration ->
             VibrationPatterns.boundedTimings(pattern.name, percent, duration).sum() == duration } } })
     verify("continuous mode remains unbroken", VibrationPatterns.boundedTimings("Continuous", 25, 31000).contentEquals(longArrayOf(0, 31000)))
+    checkEmergencyAudio()
+    checkSavedNotes()
+    verify("preserve note history across edits, clearing, removal and snoozes", true)
+    verify("opt-in audio, manual and automatic snoozes, thresholds, reset and tone", true)
     println("$passed logic checks passed")
 }

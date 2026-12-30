@@ -53,3 +53,16 @@ internal fun retainNoteRevision(entry: AlarmEntry, previous: AlarmEntry?, newRev
 /** Clear only the saved note that was actually displayed, never a newly edited note. */
 internal fun clearDisplayedNote(entry: AlarmEntry, shown: DisplayedNote): AlarmEntry =
     if (shown.matches(entry)) entry.copy(notes = "", noteRevision = "") else entry
+
+/** Unknown times on older notes stay unknown until edited, even across a reboot. */
+internal fun noteTimestamp(entry: AlarmEntry, previous: AlarmEntry?, now: Long): Long = when {
+    entry.notes.isBlank() -> 0L
+    entry.notes == previous?.notes -> previous.noteSavedAt
+    else -> now
+}
+
+/** Ignore rescheduling, renaming, snoozes, reordering and unchanged saves. */
+internal fun replacedNotes(previous: Collection<AlarmEntry>, saved: List<AlarmEntry>): List<AlarmEntry> {
+    val latest = saved.associateBy { it.id }
+    return previous.filter { it.notes.isNotBlank() && latest[it.id]?.notes != it.notes }
+}

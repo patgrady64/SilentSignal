@@ -33,6 +33,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".SavedNotesActivity"
+            android:exported="false"
+            android:theme="@style/Theme.SilentSignal"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".AlarmNotesActivity"
             android:exported="false"
             android:theme="@style/Theme.SilentSignal"
@@ -81,7 +86,7 @@
         <service android:name=".SignalService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-scheduled vibration-only alarm or countdown expiration until dismissed" />
+                android:value="User-scheduled vibrating alarms and timers with optional sound after snoozing" />
         </service>
     </application>
 
