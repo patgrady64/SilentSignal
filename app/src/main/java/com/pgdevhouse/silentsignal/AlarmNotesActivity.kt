@@ -58,6 +58,7 @@ class AlarmNotesActivity : ComponentActivity() {
         var entry by remember { mutableStateOf(store.alarms().firstOrNull { it.id == id }) }
         var draft by rememberSaveable { mutableStateOf(entry?.notes.orEmpty()) }
         var editing by rememberSaveable { mutableStateOf(startEditing) }
+        var reminderDue by rememberSaveable { mutableStateOf<Long?>(null) }
         var discardDialog by rememberSaveable { mutableStateOf(false) }
         var error by remember { mutableStateOf("") }
         val focus = remember { FocusRequester() }
@@ -70,19 +71,19 @@ class AlarmNotesActivity : ComponentActivity() {
         }
 
         fun close() {
-            if (editing && draft != entry?.notes.orEmpty()) discardDialog = true
+            if (editing && (draft != entry?.notes.orEmpty() || reminderDue != null)) discardDialog = true
             else finish()
         }
         BackHandler { close() }
 
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(20.dp),
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()
+                .verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Alarm notes", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(if (entry?.isTimer == true) "Timer notes" else "Alarm notes", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 val alarm = entry
                 if (alarm == null) {
                     Text("This alarm or timer has been deleted.")
-                    Spacer(Modifier.weight(1f))
                     Button(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
                 } else {
                     Text(alarm.noteLabel(), style = MaterialTheme.typography.titleLarge)
@@ -93,10 +94,11 @@ class AlarmNotesActivity : ComponentActivity() {
                     if (editing) {
                         OutlinedTextField(value = draft, onValueChange = { draft = it.take(MAX_NOTE_LENGTH) },
                             label = { Text("Notes") }, placeholder = { Text("What do you want to remember?") },
-                            modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focus),
+                            minLines = 4, maxLines = 9, modifier = Modifier.fillMaxWidth().focusRequester(focus),
                             textStyle = MaterialTheme.typography.bodyLarge)
                         Text("${draft.length} / $MAX_NOTE_LENGTH", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (draft.isNotBlank()) DraftReminder(reminderDue) { reminderDue = it }
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                         Button(modifier = Modifier.fillMaxWidth(), onClick = {
                             val saved = store.updateNote(id, draft)
@@ -108,16 +110,20 @@ class AlarmNotesActivity : ComponentActivity() {
                                 editing = false
                                 keyboard?.hide()
                                 error = ""
-                                Toast.makeText(this@AlarmNotesActivity,
+                                val dueToSave = reminderDue
+                                reminderDue = null
+                                if (dueToSave != null && saved.notes.isNotBlank()) {
+                                    store.scheduleDraft(saved, dueToSave)
+                                } else Toast.makeText(this@AlarmNotesActivity,
                                     if (saved.notes.isBlank()) "Previous text moved to History" else "Saved in Notes",
                                     Toast.LENGTH_SHORT).show()
                             }
                         }) { Text("Save notes") }
                         OutlinedButton(onClick = { close() }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
                     } else {
-                        Card(Modifier.weight(1f).fillMaxWidth(),
+                        Card(Modifier.fillMaxWidth().heightIn(min = 130.dp, max = 320.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
                                 Text(alarm.notes.ifBlank { "No notes yet." }, style = MaterialTheme.typography.bodyLarge,
                                     color = if (alarm.notes.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
                                     else MaterialTheme.colorScheme.onSurface)
@@ -125,7 +131,7 @@ class AlarmNotesActivity : ComponentActivity() {
                         }
                         if (alarm.notes.isNotBlank()) {
                             key(alarm.id, alarm.noteRevision, alarm.notes) {
-                                NoteActions(onCopy = { copyAlarmNote(this@AlarmNotesActivity, alarm.notes) },
+                                NoteActions(alarm.displayedNote(), onCopy = { copyAlarmNote(this@AlarmNotesActivity, alarm.notes) },
                                     onDelete = {
                                         val saved = store.deleteNote(alarm.displayedNote())
                                         entry = saved

@@ -1,6 +1,33 @@
 # SilentSignal
 Vibration-first alarms and timers by PGDevHouse.
 
+## Version 2.6.4 — Do Not Disturb warning
+
+The main screen warns when Do Not Disturb could block alerts and links to its settings.
+
+## Version 2.6.1 — Alarm vibration for Pro note reminders
+
+Note reminders use your alarm **Vibration pattern**, **Pulse length** and **Maximum alert duration** (1–300 seconds). The app reads these settings when the reminder arrives. Existing reminders pick up the change automatically.
+
+- Tap **Stop vibration** to silence the phone and keep the reminder. Open the notification to read the note, choose **Remind me again** or **Mark done**. Swiping away a dismissible notification also stops its vibration. Unfinished reminders stay in **Notes → Reminders**.
+- Reminders due together share a vibration and each gets a private notification. An active alarm or timer takes priority. Reminder vibration never starts emergency audio or automatic snoozing.
+- To test, choose a distinctive pattern and a 10-second maximum. Set a reminder two minutes ahead and lock the phone. Check the duration, then repeat and tap **Stop vibration** before it ends. Confirm the note remains and can be rescheduled. Try a timer during the reminder and verify that opening the note leaves the timer alert running.
+
+## Version 2.6.0 — Note reminders in Pro
+
+Tap **Remind me** while reading an alarm, timer, dismissed alert, quick note or History entry. Choose the date and time, then tap **Set reminder**. In an alarm or timer editor, choose **Use this time** and save the item. Discarding the draft also discards the proposed time.
+
+- The notification vibrates by default and keeps the note text private. Tap it to read the saved version, then choose **Remind me again** or **Mark done**. Closing the reader or swiping the notification leaves the reminder under **Notes → Reminders**.
+- Each saved version has one reminder. Setting another time replaces the previous one for that version. Editing a note or deleting an alarm moves the old version and its reminder to History. Permanently deleting a saved copy cancels its reminder. Marking a reminder done keeps the note.
+- Reminders are independent of countdown notifications, alarm slots, widgets, alarms, snoozes and emergency audio. Free keeps its existing notes and History features. Build Pro with `bash ./gradlew -PsilentSignalPro=true :app:testDebugUnitTest :app:assembleDebug`.
+- Allow **Alarms & reminders**, app notifications and the **Note reminders** channel. If access is blocked, return to the app after restoring it. The app checks for overdue reminders on reopening and after a restart. Android power limits or notification settings can delay or silence delivery. The date and time are converted to a fixed instant when saved. Traveling to another time zone changes the displayed local time.
+
+### Device checks for 2.6.0
+
+1. Use a Pro test device. Set a reminder two minutes ahead, change the alarm note, turn off the alarm and lock the phone. Verify a private notification opens the original text. Reschedule it twice, then mark it done and verify both note versions remain.
+2. Schedule a timer note and an archived note for the same minute. Verify separate notifications and confirm the running timer is unchanged. Swipe one away and open **Notes → Reminders**. Check **Change reminder**, **Cancel reminder** and permanent deletion of one history copy.
+3. Try a past time, discard a new draft, reboot before delivery and test a blocked notification channel. Restore access and reopen the app. Check for one notification for each overdue reminder. Verify that the Free edition hides reminders and still supports ordinary notes, History and three saved slots.
+
 ## Version 2.5.0 — Emergency audio and saved notes
 
 **Vibration first. Sound when you need it.**

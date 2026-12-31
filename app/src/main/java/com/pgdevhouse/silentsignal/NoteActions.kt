@@ -23,8 +23,9 @@ internal fun copyAlarmNote(context: Context, text: String) {
 }
 
 @Composable
-internal fun NoteActions(onCopy: () -> Unit, onDelete: () -> Unit) {
+internal fun NoteActions(shown: DisplayedNote, onCopy: () -> Unit, onDelete: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
+    ReminderControls(shown.reminderKey)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(onClick = onCopy, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
             Text("Copy")

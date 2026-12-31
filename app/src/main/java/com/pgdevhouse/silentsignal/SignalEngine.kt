@@ -169,6 +169,22 @@ class SignalStore(val context: Context) {
             .coerceIn(VibrationPatterns.MIN_ALERT_SECONDS, VibrationPatterns.MAX_ALERT_SECONDS)
         set(value) { prefs.edit().putInt("alertDurationSeconds",
             value.coerceIn(VibrationPatterns.MIN_ALERT_SECONDS, VibrationPatterns.MAX_ALERT_SECONDS)).apply() }
+    var reminderCustom: Boolean
+        get() = prefs.getBoolean("reminderCustom", false)
+        set(value) { prefs.edit().putBoolean("reminderCustom", value).apply() }
+    var reminderPattern: String
+        get() = VibrationPatterns.validName(prefs.getString("reminderPattern", "Double tap") ?: "Double tap")
+        set(value) { prefs.edit().putString("reminderPattern", VibrationPatterns.validName(value)).apply() }
+    var reminderPulse: Int
+        get() = prefs.getInt("reminderPulse", 100).coerceIn(25, 300)
+        set(value) { prefs.edit().putInt("reminderPulse", value.coerceIn(25, 300)).apply() }
+    var reminderSeconds: Int
+        get() = prefs.getInt("reminderSeconds", 10).coerceIn(1, 300)
+        set(value) { prefs.edit().putInt("reminderSeconds", value.coerceIn(1, 300)).apply() }
+    val effectiveReminderPattern get() = if (reminderCustom) reminderPattern else pattern
+    val effectiveReminderPulse get() = if (reminderCustom) reminderPulse else pulseLengthPercent
+    val effectiveReminderSeconds get() = if (reminderCustom) reminderSeconds else alertDurationSeconds
+
 }
 
 object SignalEngine {
@@ -287,11 +303,11 @@ object SignalEngine {
     else c.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
 
     @Suppress("DEPRECATION")
-    fun vibrate(c: Context, pattern: String, fullDuration: Boolean, seconds: Int? = null): Long {
+    fun vibrate(c: Context, pattern: String, fullDuration: Boolean, seconds: Int? = null, pulsePercent: Int? = null): Long {
         val store = SignalStore(c)
         val times = if (fullDuration)
-            VibrationPatterns.boundedTimings(pattern, store.pulseLengthPercent, (seconds ?: store.alertDurationSeconds) * 1000L)
-        else VibrationPatterns.scaledTimings(pattern, store.pulseLengthPercent)
+            VibrationPatterns.boundedTimings(pattern, pulsePercent ?: store.pulseLengthPercent, (seconds ?: store.alertDurationSeconds) * 1000L)
+        else VibrationPatterns.scaledTimings(pattern, pulsePercent ?: store.pulseLengthPercent)
         val v = vibrator(c)
         if (!v.hasVibrator()) return 0L
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
@@ -344,7 +360,10 @@ class SignalReceiver : BroadcastReceiver() {
                 .putExtra("snoozeCount", if (snooze) a.snoozeCount else 0))
         } catch (e: RuntimeException) {
             Log.e("SilentSignal", "Could not start alert service", e)
-            if (!SignalService.running) SignalEngine.vibrate(c, store.pattern, false)
+            if (!SignalService.running) {
+                ReminderVibration.stopForAlarm(c)
+                SignalEngine.vibrate(c, store.pattern, false)
+            }
         }
     }
 }
@@ -353,6 +372,7 @@ class RestoreReceiver : BroadcastReceiver() {
         SignalEngine.restore(c, i.action == Intent.ACTION_BOOT_COMPLETED,
             i.action == Intent.ACTION_TIME_CHANGED || i.action == Intent.ACTION_TIMEZONE_CHANGED)
         NextAlarmWidget.refreshAll(c)
+        NoteReminders(SignalStore(c)).refresh()
     }
 }
 
@@ -459,6 +479,7 @@ class SignalService : Service() {
     }
     private fun startNext() {
         val event = queue.removeFirstOrNull() ?: run { stopSelf(); return }
+        ReminderVibration.stopForAlarm(this)
         current = event
         startedAt = System.currentTimeMillis()
         deadlineForPolicyReady = false
@@ -502,7 +523,7 @@ class SignalService : Service() {
         val event = current?.takeIf { it.token == token } ?: return null
         handler.removeCallbacks(endAlert)
         tone.stop()
-        SignalEngine.vibrator(this).cancel()
+        if (!ReminderVibration.active) SignalEngine.vibrator(this).cancel()
         releaseWake()
         current = null
         deadlineForPolicyReady = false
@@ -520,7 +541,7 @@ class SignalService : Service() {
         handler.removeCallbacks(endAlert)
         tone.stop()
         releaseWake()
-        SignalEngine.vibrator(this).cancel()
+        if (!ReminderVibration.active) SignalEngine.vibrator(this).cancel()
         current = null
         startedAt = 0L
         deadlineElapsed = 0L

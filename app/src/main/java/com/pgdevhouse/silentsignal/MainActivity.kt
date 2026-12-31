@@ -75,14 +75,14 @@ class MainActivity : ComponentActivity() {
 
     private fun stopTest() {
         // A real alarm wins if one starts while the settings test is running.
-        if (testDeadline > 0L && !SignalService.running) SignalEngine.vibrator(this).cancel()
+        if (testDeadline > 0L && !SignalService.running && !ReminderVibration.active) SignalEngine.vibrator(this).cancel()
         clearTestState()
     }
 
-    private fun startTest(pattern: String, fullDuration: Boolean) {
-        if (SignalService.running || !SignalEngine.vibrator(this).hasVibrator()) return
+    private fun startTest(pattern: String, fullDuration: Boolean, seconds: Int? = null, pulsePercent: Int? = null) {
+        if (SignalService.running || ReminderVibration.active || !SignalEngine.vibrator(this).hasVibrator()) return
         stopTest()
-        val duration = SignalEngine.vibrate(this, pattern, fullDuration)
+        val duration = SignalEngine.vibrate(this, pattern, fullDuration, seconds, pulsePercent)
         if (duration > 0) {
             testPattern = pattern
             testDeadline = SystemClock.elapsedRealtime() + duration
@@ -93,12 +93,13 @@ class MainActivity : ComponentActivity() {
     private fun refreshTest() {
         if (testDeadline == 0L) return
         val left = testDeadline - SystemClock.elapsedRealtime()
-        if (SignalService.running || left <= 0) clearTestState()
+        if (SignalService.running || ReminderVibration.active || left <= 0) clearTestState()
         else testSecondsLeft = (left + 999L) / 1000L
     }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshPermissions()
         ScheduledNotesNotifications.refresh(this)
+        NoteReminders(store).refresh()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,6 +117,7 @@ class MainActivity : ComponentActivity() {
         refreshPermissions()
         NextAlarmWidget.refreshAll(this)
         ScheduledNotesNotifications.refresh(this)
+        NoteReminders(store).refresh()
     }
     override fun onPause() {
         resumed = false
@@ -202,6 +204,7 @@ class MainActivity : ComponentActivity() {
         var wallNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var elapsedNow by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
         var active by remember { mutableStateOf(SignalService.current) }
+        var reminderToken by remember { mutableStateOf(ReminderVibration.activeToken) }
         var finished by remember { mutableStateOf(store.finishedAlerts()) }
         var pattern by remember { mutableStateOf(store.pattern) }
         var pulsePercent by remember { mutableIntStateOf(store.pulseLengthPercent) }
@@ -227,6 +230,7 @@ class MainActivity : ComponentActivity() {
             wallNow = System.currentTimeMillis()
             elapsedNow = SystemClock.elapsedRealtime()
             active = SignalService.current
+            reminderToken = ReminderVibration.activeToken
             finished = store.finishedAlerts()
         }
         fun add(timer: Boolean) {
@@ -274,7 +278,15 @@ class MainActivity : ComponentActivity() {
         Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.navigationBarsPadding()) {
-                    if (testDeadline > 0L && active == null) {
+                    if (BuildConfig.PRO_ENABLED) reminderToken?.let { token ->
+                        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 14.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("Note reminder", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            Button(onClick = { ReminderVibration.silence(context, token) }) { Text("Stop vibration") }
+                        }
+                    }
+                    if (testDeadline > 0L && active == null && reminderToken == null) {
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer)
                             .padding(horizontal = 14.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -334,6 +346,21 @@ class MainActivity : ComponentActivity() {
                 }
                 if (!SignalEngine.vibrator(context).hasVibrator())
                     Text("This device does not have a vibration motor.", color = MaterialTheme.colorScheme.error)
+                val dndFilter = remember(wallNow) {
+                    context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
+                }
+                if (dndFilter == NotificationManager.INTERRUPTION_FILTER_NONE ||
+                    dndFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) PermissionCard(
+                    if (dndFilter == NotificationManager.INTERRUPTION_FILTER_NONE) "Do Not Disturb will block alerts"
+                    else "Do Not Disturb is on",
+                    if (dndFilter == NotificationManager.INTERRUPTION_FILTER_NONE)
+                        "Total silence stops alarm vibration and sound. Turn it off or allow alarms."
+                    else "Check that Alarms are allowed, or your alerts may not vibrate or sound.",
+                    "Open Do Not Disturb settings"
+                ) {
+                    runCatching { startActivity(Intent("android.settings.ZEN_MODE_SETTINGS")) }
+                        .onFailure { startActivity(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
+                }
                 if (!exactPermission) PermissionCard("Allow alarms & timers",
                     "Android needs permission to deliver your alerts at the scheduled time.", "Allow exact alarms", ::requestExact)
                 if (!notificationPermission) PermissionCard("Enable notifications",
@@ -531,7 +558,7 @@ class MainActivity : ComponentActivity() {
                     if (!BuildConfig.PRO_ENABLED) Card(onClick = { showPro = true }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
                             Text("SilentSignal Pro", fontWeight = FontWeight.Bold)
-                            Text("Unlimited saved alarms and timers.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Unlimited alarms and timers, plus reminders for saved notes.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("View plan", color = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -600,7 +627,11 @@ class MainActivity : ComponentActivity() {
                                 }, modifier = Modifier.fillMaxWidth(), label = { Text("Seconds") }, singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     isError = validDuration == null,
-                                    supportingText = { Text(if (validDuration == null) "Enter 1–300 seconds." else "Used when automatic snooze is off or its limit is reached.") })
+                                    supportingText = { Text(when {
+                                        validDuration == null -> "Enter 1–300 seconds."
+                                        BuildConfig.PRO_ENABLED -> "Alarms and timers use this duration when auto-snooze is off or has reached its limit. Reminders can use separate settings."
+                                        else -> "Used when automatic snooze is off or its limit is reached."
+                                    }) })
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(10, 30, 60, 300).forEach { seconds ->
                                         OutlinedButton(onClick = {
@@ -612,11 +643,11 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                Button(enabled = validDuration != null && active == null && SignalEngine.vibrator(context).hasVibrator(),
+                                Button(enabled = validDuration != null && active == null && reminderToken == null && SignalEngine.vibrator(context).hasVibrator(),
                                     modifier = Modifier.fillMaxWidth(), onClick = { startTest(pattern, true) }) {
                                     Text(if (testDeadline > 0L) "Restart full-duration test" else "Test full duration")
                                 }
-                                OutlinedButton(enabled = active == null && SignalEngine.vibrator(context).hasVibrator(),
+                                OutlinedButton(enabled = active == null && reminderToken == null && SignalEngine.vibrator(context).hasVibrator(),
                                     modifier = Modifier.fillMaxWidth(), onClick = { startTest(pattern, false) }) {
                                     Text("Preview one cycle")
                                 }
@@ -632,7 +663,8 @@ class MainActivity : ComponentActivity() {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Vibration pattern", style = MaterialTheme.typography.titleLarge)
-                                Text("Used for all alarms and timers. Tap Test to preview one adjusted cycle.",
+                                Text(if (BuildConfig.PRO_ENABLED) "Used for alarms and timers, and reminders that share their settings."
+                                    else "Used for all alarms and timers. Tap Test to preview one adjusted cycle.",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 VibrationPatterns.all.forEach { option ->
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -643,9 +675,57 @@ class MainActivity : ComponentActivity() {
                                             Text(option.description, style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                        TextButton(enabled = active == null && SignalEngine.vibrator(context).hasVibrator(),
+                                        TextButton(enabled = active == null && reminderToken == null && SignalEngine.vibrator(context).hasVibrator(),
                                             onClick = { startTest(option.name, false) }) { Text("Test") }
                                     }
+                                }
+                            }
+                        }
+                        if (BuildConfig.PRO_ENABLED) {
+                            var custom by remember { mutableStateOf(store.reminderCustom) }
+                            var reminderPattern by remember { mutableStateOf(store.reminderPattern) }
+                            var reminderPulse by remember { mutableIntStateOf(store.reminderPulse) }
+                            var reminderDuration by remember { mutableStateOf(store.reminderSeconds.toString()) }
+                            val validReminderDuration = reminderDuration.toIntOrNull()?.takeIf { it in 1..300 }
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Note reminder vibration", style = MaterialTheme.typography.titleLarge)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Use separate vibration settings", Modifier.weight(1f))
+                                        Switch(checked = custom, onCheckedChange = {
+                                            stopTest(); custom = it; store.reminderCustom = it
+                                        })
+                                    }
+                                    if (custom) {
+                                        Text("Pattern")
+                                        VibrationPatterns.all.forEach { option ->
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(selected = reminderPattern == option.name, onClick = {
+                                                    stopTest(); reminderPattern = option.name; store.reminderPattern = option.name
+                                                })
+                                                Text(option.name, Modifier.weight(1f))
+                                            }
+                                        }
+                                        Text("Pulse length: $reminderPulse%")
+                                        Slider(value = reminderPulse.toFloat(), onValueChange = {
+                                            stopTest(); reminderPulse = ((it / 25f).roundToInt() * 25).coerceIn(25, 300)
+                                            store.reminderPulse = reminderPulse
+                                        }, valueRange = 25f..300f, steps = 10, enabled = reminderPattern != "Continuous")
+                                        OutlinedTextField(value = reminderDuration, onValueChange = { text ->
+                                            if (text.length <= 3 && text.all { it.isDigit() }) {
+                                                stopTest(); reminderDuration = text
+                                                text.toIntOrNull()?.takeIf { it in 1..300 }?.let { store.reminderSeconds = it }
+                                            }
+                                        }, label = { Text("Reminder duration (seconds)") }, singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            isError = validReminderDuration == null,
+                                            supportingText = { Text("1–300 seconds") }, modifier = Modifier.fillMaxWidth())
+                                    } else Text("Uses the alarm and timer vibration settings.")
+                                    Button(enabled = (!custom || validReminderDuration != null) && active == null && reminderToken == null && SignalEngine.vibrator(context).hasVibrator(),
+                                        onClick = { startTest(store.effectiveReminderPattern, true, store.effectiveReminderSeconds, store.effectiveReminderPulse) }) {
+                                        Text("Test reminder vibration")
+                                    }
+                                    if (testDeadline > 0L) TextButton(onClick = ::stopTest) { Text("Stop test") }
                                 }
                             }
                         }
@@ -672,14 +752,19 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { add(true) }, modifier = Modifier.fillMaxWidth()) { Text("Timer") }
             } }, confirmButton = {}, dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } })
         if (showPro) AlertDialog(onDismissRequest = { showPro = false }, title = { Text("SilentSignal Pro") },
-            text = { Text("Free includes three saved alarms and timers combined. Pro removes the limit; notes, snooze, emergency audio, vibration settings and widgets are available in both editions. The Pro edition is not available for purchase in this build.") },
+            text = { Text("Free includes three saved alarms and timers combined. Pro adds unlimited slots and date and time reminders for saved notes. Both editions include notes, History, snooze, emergency audio, vibration settings and widgets. The Pro edition is not available for purchase in this build.") },
             confirmButton = { TextButton(onClick = { showPro = false }) { Text("OK") } })
         if (showEditor) {
-            SavedEditor(editing, newTimer, ready, onClose = { showEditor = false }) { draft ->
+            SavedEditor(editing, newTimer, ready, onClose = { showEditor = false }) { draft, reminderDue ->
                 if (editing == null && !store.canAdd()) { showEditor = false; showPro = true }
                 else {
                     val id = editing?.id ?: store.nextId()
                     val original = store.alarms().firstOrNull { it.id == id }
+                    fun saveWithNote(saved: AlarmEntry) {
+                        update(saved)
+                        entries.firstOrNull { it.id == id }?.let { store.scheduleDraft(it, reminderDue) }
+                        showEditor = false
+                    }
                     var entry = draft.copy(id = id)
                     if (entry.isTimer) {
                         // Preserve a running/paused countdown on a notes/name-only edit.
@@ -692,16 +777,14 @@ class MainActivity : ComponentActivity() {
                             SignalEngine.cancelAll(context, id)
                             entry = entry.copy(remainingMs = entry.durationMs)
                         }
-                        update(entry)
-                        showEditor = false
+                        saveWithNote(entry)
                     } else {
                         // Maintain existing behavior: saving an alarm arms it immediately.
                         val armed = SignalEngine.armAlarm(entry)
                         if (!ready || !SignalEngine.scheduleAlarm(context, armed)) error = "Could not schedule the alarm. Check permissions."
                         else {
                             SignalEngine.cancel(context, id, true)
-                            update(armed)
-                            showEditor = false
+                            saveWithNote(armed)
                         }
                     }
                 }
@@ -749,11 +832,12 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SavedEditor(entry: AlarmEntry?, isTimer: Boolean, ready: Boolean, onClose: () -> Unit,
-                            onSave: (AlarmEntry) -> Unit) {
+                            onSave: (AlarmEntry, Long?) -> Unit) {
         var hour by remember { mutableIntStateOf(entry?.hour ?: 7) }
         var minute by remember { mutableIntStateOf(entry?.minute ?: 0) }
         var name by remember { mutableStateOf(entry?.label?.ifBlank { if (isTimer) "Timer" else "Alarm" } ?: "") }
         var notes by remember { mutableStateOf(entry?.notes ?: "") }
+        var reminderDue by remember { mutableStateOf<Long?>(null) }
         var mask by remember { mutableIntStateOf(if (entry?.daily == true) 127 else entry?.repeatMask ?: 0) }
         var repeat by remember { mutableStateOf(mask != 0) }
         var customSnoozeEnabled by remember { mutableStateOf(entry?.snoozeOverride != null) }
@@ -768,10 +852,11 @@ class MainActivity : ComponentActivity() {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(value = notes, onValueChange = { notes = it.take(MAX_NOTE_LENGTH) },
-                        label = { Text("Alarm notes (optional)") }, placeholder = { Text("What do you want to remember?") },
+                        label = { Text(if (isTimer) "Timer notes (optional)" else "Alarm notes (optional)") }, placeholder = { Text("What do you want to remember?") },
                         minLines = 3, maxLines = 7, modifier = Modifier.fillMaxWidth())
                     Text("Shown after dismissal and saved in Notes. Earlier versions stay in History when you edit or clear the text.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (notes.isNotBlank()) DraftReminder(reminderDue) { reminderDue = it }
                     HorizontalDivider()
                     OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, label = { Text("Name") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -836,7 +921,7 @@ class MainActivity : ComponentActivity() {
             }, confirmButton = { Button(enabled = valid, onClick = {
                 onSave(AlarmEntry(entry?.id ?: -1, hour, minute, name.trim(), !isTimer && repeat && mask == 127,
                     false, notes = notes, repeatMask = if (!isTimer && repeat && mask != 127) mask else 0,
-                    durationMs = if (isTimer) total else 0, snoozeOverride = if (customSnoozeEnabled) custom else null))
+                    durationMs = if (isTimer) total else 0, snoozeOverride = if (customSnoozeEnabled) custom else null), reminderDue)
             }) { Text(if (isTimer) "Save timer" else "Save & turn on") } },
             dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } })
     }

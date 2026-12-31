@@ -141,7 +141,7 @@ class AlarmAlertActivity : ComponentActivity() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NoteActions(onCopy = { copyAlarmNote(this@AlarmAlertActivity, note.notes) },
+                        NoteActions(note.displayedNote(), onCopy = { copyAlarmNote(this@AlarmAlertActivity, note.notes) },
                             onDelete = { deleteNotes(note) })
                         Button(onClick = ::finishNotes, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                             Text(if (dismissedNotes.size > 1) "Next note" else "Done")

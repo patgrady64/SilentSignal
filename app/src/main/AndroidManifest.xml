@@ -73,6 +73,7 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/next_alarm_wide_widget_info" />
         </receiver>
+        <receiver android:name=".NoteReminderReceiver" android:exported="false" />
         <receiver android:name=".SignalReceiver" android:exported="false" />
         <receiver android:name=".RestoreReceiver" android:exported="false">
             <intent-filter>
@@ -83,6 +84,11 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <service android:name=".ReminderVibrationService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep the user-scheduled note reminder vibrating until silenced or the alert duration ends" />
+        </service>
         <service android:name=".SignalService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
